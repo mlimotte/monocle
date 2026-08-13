@@ -149,6 +149,13 @@ the server.
   which **halts attribute processing for the rest of the page**, silently
   killing every later `data-on:*`. Write `{"data-indicator:fetching" ""}`,
   never `true`.
+- **Browsers restore form-control values on back/forward.** A control that
+  *navigates* on change (the workspace `<select>`) needs `autocomplete="off"`
+  on its form, or Back restores the page you left with the control showing the
+  value you changed it TO — the old page wearing the new selection. Pair this
+  with putting the context (workspace) in the query string, so a fetch issued
+  from a restored page stays in that page's context instead of following the
+  session cookie.
 
 ## 9. Master-detail: a list and a panel side by side
 

@@ -14,18 +14,26 @@
 }
 
 /* ── top nav ──────────────────────────────────────────────────────────────── */
+/* A narrow bar with its own surface; the workspace cluster sits on the right,
+   with add-workspace as a popover submenu rather than its own control. */
 .top-nav {
   display: flex;
   align-items: center;
   gap: var(--mc-gap-md);
-  padding-block: var(--mc-gap-sm);
+  background: var(--mc-surface-bg);
+  padding: var(--mc-gap-xs) var(--mc-gap-sm);
   border-bottom: var(--mc-hairline) solid var(--mc-line);
+  border-radius: var(--mc-radius);
   margin-bottom: var(--mc-gap-md);
 }
 
 .nav-brand {
   font-weight: bold;
   color: var(--mc-fg);
+}
+
+.nav-spacer {
+  flex: 1 1 auto;
 }
 
 .nav-ws-form {
@@ -38,6 +46,8 @@
 .nav-ws-form select {
   margin-bottom: 0;
   width: auto;
+  padding-block: var(--mc-gap-xs);
+  font-size: var(--mc-font-size-sm);
 }
 
 .nav-ws-label {
@@ -51,13 +61,29 @@
 }
 
 .nav-add {
+  position: relative;
   font-size: var(--mc-font-size-sm);
   margin-bottom: 0;
+  border: none;
+  padding: 0;
 }
 
 .nav-add summary {
   color: var(--mc-muted-fg);
   cursor: pointer;
+  padding: var(--mc-gap-xs) var(--mc-gap-sm);
+}
+
+.nav-add-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--mc-gap-xs));
+  min-width: var(--mc-add-pop-w);
+  background: var(--mc-bg);
+  border: var(--mc-hairline) solid var(--mc-line);
+  border-radius: var(--mc-radius);
+  padding: var(--mc-gap-sm);
+  z-index: var(--mc-pop-z);
 }
 
 .nav-add-form {
@@ -65,12 +91,17 @@
   align-items: center;
   gap: var(--mc-gap-sm);
   margin-bottom: 0;
+  flex-wrap: wrap;
 }
 
 .nav-add-form input,
 .nav-add-form button {
   margin-bottom: 0;
   width: auto;
+}
+
+.nav-add-form input {
+  flex: 1 1 auto;
 }
 
 .nav-error {
@@ -99,12 +130,13 @@
 
 .grid-filter-form {
   display: flex;
+  flex-wrap: wrap; /* six controls at narrow widths must wrap, never overflow */
   gap: var(--mc-gap-sm);
   align-items: end;
 }
 
 .grid-filter-q {
-  flex: 1 1 auto;
+  flex: 1 1 var(--mc-filter-q-min-w);
   min-width: var(--mc-filter-q-min-w);
 }
 
@@ -119,13 +151,30 @@
   min-width: var(--mc-filter-select-min-w);
 }
 
-.grid-filter-btn {
+/* Compact, low-key: the selects auto-apply on change and Enter submits the
+   search box, so this button is only the explicit/no-JS fallback.
+   button.-qualified: Pico's classless sheet styles button[type=submit]
+   (specificity 0,1,1) with width:100%, which outranks a bare class. */
+button.grid-filter-btn {
   flex: 0 0 auto;
   width: auto;
+  align-self: end;
+  margin-bottom: 0;
+  padding: var(--mc-gap-xs) var(--mc-gap-md);
+  font-size: var(--mc-font-size-sm);
+  background: transparent;
+  color: var(--mc-link-fg);
+  border: var(--mc-hairline) solid var(--mc-line);
+}
+
+.grid-filter-form input,
+.grid-filter-form select {
+  margin-bottom: 0;
 }
 
 .grid-toolbar {
   margin-bottom: var(--mc-gap-sm);
+  margin-top: var(--mc-gap-sm);
 }
 
 .active-filters {

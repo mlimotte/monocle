@@ -28,9 +28,11 @@
   --mc-gap-lg: 2rem;
   --mc-radius: 4px;
 
-  /* layout */
-  --mc-main-max-w: 80rem;
+  /* layout — full width: the main column is uncapped by design */
+  --mc-main-max-w: none;
   --mc-main-pad-x: 2rem;
+  --mc-pop-z: 20;
+  --mc-add-pop-w: 28rem;
   --mc-font-size-sm: 0.85rem;
   --mc-font-size-xs: 0.75rem;
 

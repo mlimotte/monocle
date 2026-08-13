@@ -340,14 +340,19 @@
 ;; ---------------------------------------------------------------------------
 
 (defn- resolve-request
-  "params + active workspace for a request."
+  "params + active workspace for a request. The RESOLVED workspace is stamped
+   back into :ws, so the canonical query string and the gws signal seed always
+   carry it — every history entry pins its workspace, and a fetch issued from
+   a back/forward-restored page stays in that page's workspace instead of
+   silently following the session cookie (docs/decisions.md 2026-08-13)."
   [ctx req]
   (let [params   (view-params req)
         reg-cfg  (:workspace/registry ctx)
-        registry (workspace/read-registry reg-cfg)]
-    {:params   params
+        registry (workspace/read-registry reg-cfg)
+        ws       (active-workspace reg-cfg registry params req)]
+    {:params   (cond-> params ws (assoc :ws (:path ws)))
      :registry registry
-     :ws       (active-workspace reg-cfg registry params req)}))
+     :ws       ws}))
 
 (defn list-page
   "GET / — the full list page: nav + shell owning the view-state signals, with

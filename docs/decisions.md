@@ -196,3 +196,27 @@ is a worse failure than a wrong row.
 ~8 fields the list needs and cut the payload by an order of magnitude. Three attempts
 produced no rows at all (wrong field names, or broken in 1.0.3 — undetermined). Worth
 another look before anyone considers caching.
+
+## 2026-08-13 — The address carries the workspace, not only the cookie
+
+**Decision.** The canonical query string stamped on every morph target (and mirrored
+into the address bar) always includes `ws=<canonical path>` for the resolved
+workspace. The session cookie remains the *default* for fresh loads and the nav
+selector's POST still redirects to a bare `/`; but once a page renders, its workspace
+is pinned in its URL and in the `$gws` signal seed. The workspace `<select>` form
+carries `autocomplete="off"`.
+
+**Why.** Found as a live bug: switch thread→monocle, press Back. Chrome restores the
+thread page from the back/forward cache, *re-applies the changed select value*
+(browsers restore form state on history navigation), and the cookie now names
+monocle — three sources of truth disagreeing on one screen: thread rows, a dropdown
+reading "monocle", and any subsequent fetch silently jumping workspaces via the
+cookie. Pinning the workspace in the URL makes every history entry self-describing:
+a restored or re-fetched entry renders its own workspace, and fetches issued from it
+carry `ws=` explicitly, out-prioritizing the cookie.
+
+**Cost.** URLs grow an ugly `ws=%2FUsers%2F…` parameter, and a shared link now names
+the sender's filesystem path (harmless for a localhost single-user tool). The
+alternative — cookie-only workspace with pristine URLs — was the original shape and
+is what produced the bug; a `pageshow`-handler reload on bfcache restore was rejected
+as heavier (defeats the cache for every Back) and still racy for in-page fetches.
