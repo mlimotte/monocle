@@ -1,0 +1,145 @@
+# UI Conventions — the Datastar playbook
+
+Monocle's UI is **server-rendered HTML + [Datastar](https://data-star.dev)**. There is
+no SPA, no build step, and no client-side framework state. This document is the
+standard; a new page should be *classification* onto the patterns below, not
+invention. If an interaction doesn't classify, stop and extend this document first —
+that's a design decision, not an implementation detail.
+
+These rules are carried over from the `thread` project's playbook, where they were
+arrived at the hard way. Where a rule reads as absolute, it is.
+
+## 1. The decision ladder
+
+Every interaction MUST be tried against this ladder **in order**, and stops at the
+first rung that works. Custom JS requires the lower rungs to have been rejected for a
+recorded reason.
+
+| Rung | Mechanism | Examples |
+|------|-----------|----------|
+| a | **Server round-trip** (full page or fragment) | Sort / filter / pagination re-render a fragment; an "editor" is a server-rendered `<td>`; a dependent picker is a fragment endpoint |
+| b | **Native HTML** | `<select>` / `<input>` / `<details>`, `<form>` GET fallback, `<a href>` fallbacks so middle-click and copy-link still work |
+| c | **CSS** | Sticky headers, hover, dirty/conflict states, focus outline, `#status:empty { display:none }` |
+| d | **Datastar attributes** | `data-bind`, `data-on:click`, `data-attr` mirrors, `data-effect` fetchers, small counters |
+| e | **JS glue** (enumerated, justified) | See §6 |
+
+Rung-(d) expressions may do **UI-state bookkeeping** (counters, flags, focus) but never
+business logic or data derivation — domain values are only ever *moved* between signals
+the server named, never computed client-side.
+
+When a rung is skipped for a non-obvious reason, say why in a code comment.
+
+## 2. State ownership — signals are messages, not state
+
+**Every piece of state lives in the most authoritative, narrowest-lived home that can
+hold it.** The client keeps only *this event's* message plus facts the server cannot
+see.
+
+| State | Home |
+|---|---|
+| Durable domain data | Beads (a `bd` write) |
+| Transient server-owned state (selection, wizard step, expand/collapse) | `:ui/state-store` — `mlimotte.monocle.web.kvstore`, keyed by an envelope id |
+| In-flight message (this event's payload) | a signal — a **small fixed** envelope (`$tabid`, `$selrow`, `$selon`) |
+| Device fact the server can't know | a signal (viewport, scroll) |
+| Per-element identity / rendered state | a DOM attribute / server-rendered HTML (`value="<id>"`, `checked`) |
+
+MUST:
+- Application state is **never** client-only.
+- **A state store whose size grows with the data is a bug** — one signal (or hidden
+  field) per row overflows the URL: every signal serializes into every `@get`
+  (HTTP 414 in practice).
+- Client state is momentary — overwritten by the next event, never a cache the server
+  reads between requests.
+- **Only the server knows signal names.** Any expression referencing a signal is
+  generated server-side with the name inlined. JS glue must never reconstruct one.
+
+Pattern for a per-tab envelope: seed `data-signals__ifmissing="{tabid: crypto.randomUUID()}"`
+on a stable wrapper **outside** the morph target (stable across morphs, fresh per full
+load). `crypto.randomUUID()` needs a secure context (https/localhost).
+
+## 3. Fragments and morph targets
+
+- **Stable ids everywhere.** Datastar morphs by element id (`getElementById(el.id)`) —
+  **a fragment whose top-level element has no id silently no-ops.** Every fragment's
+  top-level element(s) must carry the same id as what they replace.
+- **Shared-renderer invariant.** The full page embeds the *same function's* output that
+  the fragment endpoint returns. Never write a second renderer for the fragment.
+- **Position-independent view state.** Sort/filter/page state lives in signals owned by
+  a shell *outside* the morph target; a control mutates the live signals then `@get`s
+  the fragment. A baked-in `?page=2` freezes after the first morph.
+- **URL reflects view state.** The server stamps its canonical query string on the
+  fragment's `data-query` attribute; glue mirrors it into `pushState`; a
+  `data-on:popstate__window` handler reparses `location.search` and refetches.
+- **Signals ride on every fragment request** (Datastar sends them automatically), so
+  the server can overlay pending edits when it re-renders. A fragment must **never**
+  emit `data-signals` for pending/baseline signals — that resets the user's edits.
+
+## 4. Transport rules
+
+- Reads (fragments, editors): plain `GET` returning `text/html` —
+  `mlimotte.monocle.web.datastar/html-fragment`.
+- Writes needing element **and** signal patches in one response: SSE
+  (`->sse-response`, `d*/patch-elements!`, `d*/patch-signals!`).
+- `read-signals` handles both the muuntaja-consumed POST body and the GET `datastar`
+  query param, and returns `{}` on malformed input.
+- **`contentType: 'form'` is not used.** It swaps the signals payload for form fields,
+  so a re-rendered fragment loses the pending-edit overlay (silent edit loss), and it
+  keeps state in the DOM rather than on the server. Actions carry a small **envelope**
+  of signals instead.
+
+## 5. Security — generated attributes are JavaScript
+
+Server-rendered Datastar expressions are **JS**, and hiccup's HTML escaping does not
+protect the JS context (the browser un-escapes the attribute before Datastar evaluates
+it). Therefore anything interpolated into an expression must be:
+
+- **URL-encoded** (encode every query param — this is XSS-load-bearing, not cosmetic), or
+- a server-computed **literal** (number/boolean), or
+- a **signal reference**.
+
+Never a raw stored or request value. Signal seeds go through
+`cheshire/generate-string` (valid JSON is a safe JS-object subset) — never build seed
+JSON by string concatenation. Inline `<script>` payloads must escape `</` as `<\/`.
+
+## 6. The JS glue budget
+
+**At most one glue file** (`resources/public/js/`), and **every item in it is
+enumerated in the file header and justified against the ladder**. Adding an item is a
+reviewable decision, not a convenience. Legitimate items look like: keyboard/focus
+bookkeeping, `pushState` mirroring (Datastar has no history primitive), and a
+`beforeunload` dirty guard (browsers require `preventDefault` from a real listener).
+
+Anything that renders data, derives a value, or owns state is **not** glue — push it to
+the server.
+
+## 7. Styling
+
+- Every design value is a token in `resources/public/css/tokens.css`; `app.css` contains
+  **no literals** (colors, spacing, sizes). Add the token first.
+- Component rules are grouped by component and scoped to a class hook so they can't leak.
+- No inline `style=""` except genuinely dynamic values (computed positions, data-driven
+  widths). State-dependent styling is a class + CSS, driven by `data-class`/`data-attr`
+  when it tracks a signal.
+- Base typography comes from Pico classless; Monocle's own layer sits on top.
+
+## 8. Gotchas (hard-won elsewhere — believe them)
+
+- **Datastar v1.0 colon syntax**: keyed attributes are `data-on:click`,
+  `data-attr:disabled`, `data-on:popstate__window`, `data-init`. The RC-era dash forms
+  (`data-on-click`) fail **silently** — no console error, the attribute is ignored.
+  Exact-name attrs (`data-bind`, `data-text`, `data-class`, `data-show`, `data-signals`,
+  `data-signals__ifmissing`, `data-effect`) are unchanged.
+- **Keep the CDN bundle version paired with the Clojure SDK version** — both are pinned
+  in `mlimotte.monocle.web.assets` / `deps.edn`.
+- **Route-table closures compile at server start**: handler bodies hot-reload via var
+  refs, but changing a route's shape/options needs `(reset)`.
+- **Morph syncs `checked` by ATTRIBUTE, not property.** A user click dirties the
+  `.checked` *property* only, so morphing onto a render whose attribute is also absent
+  leaves the stale check. Fix: give the checkbox an id encoding identity **and** state
+  (`id="sel-<id>-<0|1>"`) so any change forces a node *replace* instead of a morph — and
+  re-render the whole scope on toggle so id == server truth. Same class of bug for any
+  `checked` / `value` / `selected` you set client-side then re-render.
+- **A residual in-flight flag locks the UI**: if `$saving` (or equivalent) gates
+  interaction, every server-side outcome — success, conflict, error — must clear it.
+- **Map literals with runtime-equal keys throw** `Duplicate key`: never build
+  `{value1 :attr1 value2 :attr2}` from form values.

@@ -1,0 +1,27 @@
+.DS_Store
+.runtime/
+.logs/
+tmp/
+local/
+
+# Clojure
+*.iml
+.nrepl-port
+/.portal
+.clj-kondo
+.idea/
+.cpcache
+
+# Secrets
+.env
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+
+# Editor workspace state written into the repo root
+.obsidian/
+
+# Local Claude Code overrides (machine-specific)
+.claude/settings.local.json

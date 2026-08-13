@@ -1,0 +1,35 @@
+/* Design tokens — Monocle.
+   Every color, spacing value, font size, and radius used by app.css lives here
+   as a custom property. NEVER introduce a literal in a component style — add a
+   token first (docs/ui-conventions.md §Styling). */
+:root {
+  /* text */
+  --mc-fg: #1b1f2a;
+  --mc-muted-fg: #667;
+  --mc-link-fg: #33559e;
+
+  /* surfaces */
+  --mc-bg: #ffffff;
+  --mc-surface-bg: #f4f5f9;
+  --mc-hover-bg: #f0f3fb;
+  --mc-line: #dde1ea;
+
+  /* status */
+  --mc-status-ok-fg: #1a7a2e;
+  --mc-status-warn-fg: #d9a400;
+  --mc-status-error-fg: #b00020;
+
+  /* spacing / metrics */
+  --mc-hairline: 1px;
+  --mc-focus-w: 2px;
+  --mc-gap-xs: 0.25rem;
+  --mc-gap-sm: 0.5rem;
+  --mc-gap-md: 1rem;
+  --mc-gap-lg: 2rem;
+  --mc-radius: 4px;
+
+  /* layout */
+  --mc-main-max-w: 80rem;
+  --mc-main-pad-x: 2rem;
+  --mc-font-size-sm: 0.85rem;
+}

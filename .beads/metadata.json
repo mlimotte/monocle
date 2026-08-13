@@ -1,0 +1,8 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "server",
+  "dolt_database": "monocle",
+  "project_id": "8b066067-a266-4813-9032-57506ca0a4cd",
+  "global_dolt_database": "beads_global"
+}

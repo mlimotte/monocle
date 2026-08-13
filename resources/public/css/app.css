@@ -1,0 +1,14 @@
+/* Monocle component styles. Grouped by component, built only from the tokens in
+   tokens.css — no color/spacing/size literals here. No inline style="" except
+   genuinely dynamic values (computed positions, data-driven widths). */
+
+/* ── shell ────────────────────────────────────────────────────────────────── */
+.monocle-shell main {
+  max-width: var(--mc-main-max-w);
+  padding-inline: var(--mc-main-pad-x);
+}
+
+.monocle-shell .muted {
+  color: var(--mc-muted-fg);
+  font-size: var(--mc-font-size-sm);
+}
