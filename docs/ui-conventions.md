@@ -143,6 +143,12 @@ the server.
   interaction, every server-side outcome — success, conflict, error — must clear it.
 - **Map literals with runtime-equal keys throw** `Duplicate key`: never build
   `{value1 :attr1 value2 :attr2}` from form values.
+- **Keyed attributes that take no value must render an EMPTY value.** Hiccup
+  renders a `true` attribute value XHTML-style (`data-indicator:fetching=
+  "data-indicator:fetching"`), and Datastar v1 throws `KeyAndValueProvided` —
+  which **halts attribute processing for the rest of the page**, silently
+  killing every later `data-on:*`. Write `{"data-indicator:fetching" ""}`,
+  never `true`.
 
 ## 9. Master-detail: a list and a panel side by side
 

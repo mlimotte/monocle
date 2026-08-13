@@ -1,0 +1,49 @@
+(ns mlimotte.monocle.beads.tree-test
+  (:require [clojure.test :refer [deftest is testing]]
+            [mlimotte.monocle.beads.issue :as issue]
+            [mlimotte.monocle.beads.tree :as tree]
+            [mlimotte.monocle.test-fixtures :as fx]))
+
+;; The cycle cases first — their failure mode is a hang inside a request, not
+;; a wrong answer (research.md D12).
+
+(deftest two-node-cycle-terminates
+  (let [roots (tree/assemble [{:id "x" :parent "y"} {:id "y" :parent "x"}])]
+    (is (= #{"x" "y"} (set (map :id roots))) "both cycle members become roots")
+    (is (every? #(empty? (:children %)) roots))))
+
+(deftest self-parented-issue-terminates
+  (let [roots (tree/assemble [{:id "s" :parent "s"}])]
+    (is (= ["s"] (mapv :id roots)))))
+
+(deftest chain-into-a-cycle-terminates
+  (let [roots (tree/assemble [{:id "x" :parent "y"} {:id "y" :parent "x"}
+                              {:id "c" :parent "x"}])]
+    (is (= #{"x" "y"} (set (map :id roots))))
+    (is (= ["c"] (map :id (:children (first (filter #(= "x" (:id %)) roots)))))
+        "a non-cycle child stays under its (broken-cycle) parent")))
+
+(deftest orphan-renders-at-top-level
+  (testing "a parent deleted between requests must not hide the child (FR-003)"
+    (let [roots (tree/assemble [{:id "a"} {:id "b" :parent "missing"}])]
+      (is (= #{"a" "b"} (set (map :id roots)))))))
+
+(deftest depth-and-children-derived
+  (let [roots (tree/assemble [{:id "a"} {:id "a.1" :parent "a"}
+                              {:id "a.1.1" :parent "a.1"}])
+        a     (first roots)]
+    (is (= 0 (:depth a)))
+    (is (= 1 (:depth (first (:children a)))))
+    (is (= 2 (:depth (first (:children (first (:children a)))))))))
+
+(deftest real-thread-snapshot-assembles-to-the-measured-distribution
+  (let [roots (tree/assemble (issue/parse-list @fx/thread-issues))
+        rows  (tree/flatten-tree roots)]
+    (is (= 312 (count roots)))
+    (is (= 872 (count rows)) "every issue is reachable — nothing dropped")
+    (is (= {0 312, 1 277, 2 283} (frequencies (map :depth rows)))
+        "the depth distribution measured in research.md M9")
+    (is (every? (fn [root]
+                  (every? #(= (:id root) (:parent %)) (:children root)))
+                roots)
+        "children hang under their actual parent")))

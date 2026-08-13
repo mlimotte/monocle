@@ -55,6 +55,7 @@
          ["/panel" {:get {:handler (fn [req] (#'views/panel-fragment ctx req))}}]
          ["/issue/:id" {:get {:handler (fn [req] (#'views/issue-page ctx req))}}]
          ["/workspace/select" {:post {:handler (fn [req] (#'views/select-workspace ctx req))}}]
+         ["/workspace/add" {:post {:handler (fn [req] (#'views/add-workspace ctx req))}}]
          ["/healthz" {:get {:handler (fn [_] {:status 200 :body "ok"})}}]
          ["/assets/*" (ring/create-resource-handler {:root "public"})]]
         {:data      {:muuntaja   muuntaja-instance

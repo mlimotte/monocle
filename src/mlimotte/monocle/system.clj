@@ -2,8 +2,10 @@
   "Integrant component graph — the composition root. Defines `init-key` /
    `halt-key!` for every component and holds `load-config`, the graph itself.
    There is no database: Monocle reads Beads issues from the `bd` CLI / its
-   JSONL, so the only long-lived components are the HTTP server and the
-   ephemeral UI state store.
+   JSONL. Components: the HTTP server, the ephemeral UI state store, the bd
+   client config (:beads/client), and the workspace registry config
+   (:workspace/registry) — the latter two hold no resources, just settings
+   handed to handlers through the route-table closure.
 
    Also configures telemere logging: `:json` (one line per signal) by default,
    `:console` for human-readable REPL work.

@@ -50,6 +50,33 @@
   font-size: var(--mc-font-size-sm);
 }
 
+.nav-add {
+  font-size: var(--mc-font-size-sm);
+  margin-bottom: 0;
+}
+
+.nav-add summary {
+  color: var(--mc-muted-fg);
+  cursor: pointer;
+}
+
+.nav-add-form {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-gap-sm);
+  margin-bottom: 0;
+}
+
+.nav-add-form input,
+.nav-add-form button {
+  margin-bottom: 0;
+  width: auto;
+}
+
+.nav-error {
+  color: var(--mc-status-error-fg);
+}
+
 /* ── grid ─────────────────────────────────────────────────────────────────── */
 /* Ported from thread's office grid; its inline style="" attributes became the
    class hooks below (research.md D7). */
@@ -95,6 +122,15 @@
 .grid-filter-btn {
   flex: 0 0 auto;
   width: auto;
+}
+
+.grid-toolbar {
+  margin-bottom: var(--mc-gap-sm);
+}
+
+.active-filters {
+  font-size: var(--mc-font-size-sm);
+  margin-bottom: var(--mc-gap-sm);
 }
 
 /* ── tree depth ───────────────────────────────────────────────────────────── */

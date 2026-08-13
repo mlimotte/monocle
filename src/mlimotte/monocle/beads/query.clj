@@ -1,9 +1,11 @@
 (ns mlimotte.monocle.beads.query
-  "Sort and page the assembled issue tree. Both apply to TOP-LEVEL issues only
-   (FR-002e, research.md D13): children are ordered by the same key among their
-   siblings and never move out from under their parent, and a page is N roots
-   plus ALL their descendants — no subtree is ever split across a page
-   boundary, so row count per page varies. Filtering joins in US4."
+  "Filter, sort, and page the assembled issue tree. Sorting and paging apply
+   to TOP-LEVEL issues only (FR-002e, research.md D13): children are ordered
+   by the same key among their siblings and never move out from under their
+   parent, and a page is N roots plus ALL their descendants — no subtree is
+   ever split across a page boundary, so row count per page varies. Filtering
+   keeps ancestors as context rows (FR-002f) and matches bd's flag semantics
+   exactly (FR-024c)."
   (:require [clojure.string :as string]
             [mlimotte.monocle.beads.issue :as issue]))
 
@@ -87,6 +89,26 @@
     (string/blank? status) #(not= "closed" (:status %))
     (= "all" status)       (constantly true)
     :else                  (comp boolean (set (string/split status #",")) :status)))
+
+(defn filter-pred
+  "Combined predicate for the view params. Evaluated in-process over the tree
+   (FR-024a), but bd's flag semantics are AUTHORITATIVE for what each filter
+   means (FR-024c): `--label` is AND (all given labels), `--title-contains`
+   is case-INsensitive, priority is 0–4 with 0 highest, `--status` accepts a
+   comma-separated list, and closed is excluded by default."
+  [{:keys [q status type priority assignee label]}]
+  (let [preds (cond-> [(status-pred status)]
+                type     (conj #(= type (:type %)))
+                priority (conj (let [p (parse-long (str priority))]
+                                 #(= p (:priority %))))
+                assignee (conj #(= assignee (:assignee %)))
+                label    (conj (let [wanted (string/split label #",")]
+                                 (fn [i] (every? (set (:labels i)) wanted))))
+                q        (conj (let [ql (string/lower-case q)]
+                                 (fn [i]
+                                   (string/includes?
+                                    (string/lower-case (str (:title i))) ql)))))]
+    (apply every-pred preds)))
 
 (defn page-count
   "Number of pages for `n-roots` at `page-size` roots per page; at least 1."

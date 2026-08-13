@@ -5,8 +5,9 @@
    separator (FR-015a); the stored label is presentation only (FR-015b).
 
    Reading never creates or repairs the file: a missing file yields the launch
-   directory as the sole workspace, and a malformed file is reported and left
-   byte-identical on disk. The write path arrives with US5."
+   directory as the sole workspace, and a malformed file is reported, left
+   byte-identical on disk, and never written over. `add-workspace!` is the
+   write path — the only mutation Monocle performs outside Beads (FR-025)."
   (:require [cheshire.core :as json]
             [clojure.java.io :as io]
             [clojure.string :as string])
@@ -115,6 +116,40 @@
   "The registered workspace whose canonical :path equals `path`, or nil."
   [{:keys [workspaces]} path]
   (first (filter #(= path (:path %)) workspaces)))
+
+(defn- write-registry!
+  "Write `workspaces` ({:path :label} maps, order preserved — it is the
+   selector order) to the registry file."
+  [file workspaces]
+  (io/make-parents file)
+  (spit file (json/generate-string {:version 1 :workspaces workspaces}
+                                   {:pretty true})))
+
+(defn add-workspace!
+  "Validate `input` and persist it to the registry (FR-015) — the ONLY
+   mutation Monocle performs outside Beads. Returns the validation failure map
+   on rejection (file untouched), or {:ok? true :path :label :added?} —
+   :added? false means the canonical path was already registered and the
+   EXISTING entry is returned to be selected instead (FR-017). A malformed
+   registry file is never overwritten."
+  [{:keys [file] :as registry-cfg} input]
+  (let [{:keys [workspaces error]} (read-registry registry-cfg)]
+    (if error
+      {:ok? false :check :config
+       :message (str "Not saved — fix or remove the config file first. " error)}
+      (let [v (validate-submission workspaces input)]
+        (cond
+          (:ok? v)
+          (do (write-registry! file (conj (mapv #(select-keys % [:path :label]) workspaces)
+                                          (select-keys v [:path :label])))
+              (assoc v :added? true))
+
+          (= :duplicate (:check v))
+          (-> (:existing v)
+              (select-keys [:path :label])
+              (assoc :ok? true :added? false :message (:message v)))
+
+          :else v)))))
 
 (defn launch-workspace
   "The workspace of the launch directory (FR-011), or nil when that directory

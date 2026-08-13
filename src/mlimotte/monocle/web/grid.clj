@@ -139,7 +139,7 @@
    `popstate-extra` (opts) appends further JS to the popstate handler (e.g.
    refetching a second morph target)."
   [{:keys [grid-url params filters popstate-extra]} & body]
-  (into [:div {"data-indicator:fetching" true
+  (into [:div {"data-indicator:fetching" ""
                :data-signals__ifmissing
                (cheshire/generate-string
                 (into {"gq"     (or (:q params) "")
@@ -171,7 +171,7 @@
     [:th [:a.grid-sort-link
           {:href (str base-url (query-string (assoc params :sort sort-key :dir next-dir :page 1)
                                              filters))
-           "data-indicator:fetching" true
+           "data-indicator:fetching" ""
            "data-on:click"
            (fetch-js base-url
                      (str "$gdir=($gsort==='" sort-key "'&&$gdir==='asc')?'desc':'asc';"
@@ -181,18 +181,19 @@
 
 (defn filter-form
   "q-filter box (bound to $gq) fetching the grid fragment from the view-state
-   signals; plain GET to `base-url` is the fallback. `filters` is a vector of
+   signals; plain GET to `base-url` is the fallback. `selects` is a vector of
    {:param :signal :label :options} — each renders a <select> whose change
-   re-fetches."
-  [base-url {:keys [q] :as params} & [{:keys [placeholder filters]}]]
+   re-fetches. `filters` is the full extra-filter list threaded into every
+   fetch so untouched filters survive (it may be a superset of `selects`)."
+  [base-url {:keys [q] :as params} & [{:keys [placeholder filters selects]}]]
   [:form.grid-filter-form
    {:method "get" :action base-url
-    "data-indicator:fetching" true
+    "data-indicator:fetching" ""
     "data-on:submit" (fetch-js base-url "$gpage=1;" filters)}
    [:input.grid-filter-q
     {:type "search" :name "q" :id "grid-q" :data-bind "gq"
      :placeholder (or placeholder "Search…") :value (or q "")}]
-   (for [{:keys [param signal label options]} filters]
+   (for [{:keys [param signal label options]} selects]
      [:label.grid-filter-field
       label
       (into [:select.grid-filter-select
@@ -217,7 +218,7 @@
         unit  (or unit "issue")
         nav-a (fn [target-page mutation label]
                 [:a {:href (str base-url (query-string (assoc params :page target-page) filters))
-                     "data-indicator:fetching" true
+                     "data-indicator:fetching" ""
                      "data-on:click" (fetch-js base-url mutation filters)}
                  label])]
     [:p.grid-pagination

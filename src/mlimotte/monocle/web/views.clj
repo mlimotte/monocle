@@ -1,13 +1,15 @@
 (ns mlimotte.monocle.web.views
-  "Server-rendered pages: the shell every page wraps itself in, and the issue
-   list page with its #issue-grid fragment. Handlers here receive their
-   dependencies (bd client, workspace registry, page size) from the route-table
-   closure in server.clj — nothing reaches for a global.
+  "Server-rendered pages and their handlers: the page shell, the split
+   list+panel page (/), the #issue-grid and #issue-panel fragments (/grid,
+   /panel), the standalone issue page (/issue/:id), and the workspace
+   select/add POSTs. Handlers receive their dependencies (bd client, workspace
+   registry, page size) from the route-table closure in server.clj — nothing
+   reaches for a global.
 
-   The list page follows ui-conventions.md §3/§9: a shell OUTSIDE the morph
-   target owns the view-state signals; GET / embeds the output of the same
-   `issue-grid` function that GET /grid returns (shared-renderer invariant);
-   the canonical query string is stamped on #issue-grid[data-query]."
+   The list page follows ui-conventions.md §3/§9: a shell OUTSIDE both morph
+   targets owns the view-state signals; each fragment endpoint returns the
+   same function's output the full page embeds (shared-renderer invariant);
+   the canonical query string is stamped on each target's data-query."
   (:require [cheshire.core :as cheshire]
             [clojure.string :as string]
             [hiccup.util :as hu]
@@ -178,14 +180,65 @@
   [params]
   (boolean (some params [:q :status :type :priority :assignee :label])))
 
+(def ^:private clear-filters-js
+  "One action clears every filter (FR-023): reset the filter signals and
+   refetch from page 1."
+  (grid/fetch-js "/" "$gq='';$gstatus='';$gtype='';$gpriority='';$gassignee='';$glabel='';$gpage=1;"
+                 extra-filters))
+
+(defn- clear-filters-link []
+  [:a.clear-filters {:href "/" "data-on:click" clear-filters-js} "clear filters"])
+
 (defn- empty-state
   "FR-006: a distinguishable message, never a blank table. The default view
-   hides closed issues; saying so keeps the exclusion visible (FR-003)."
+   hides closed issues; saying so keeps the exclusion visible (FR-003). The
+   filtered-empty state explains itself and offers the clear (US4 sc. 3)."
   [params]
   (if (filters-active? params)
-    [:span "No issues match the active filters."]
+    [:span "Filters are hiding every issue in this workspace — " (clear-filters-link) "."]
     [:span "No open issues in this workspace. "
-     [:span.muted "Closed issues are hidden by the default status filter."]]))
+     [:span.muted "Closed issues are hidden by the default status filter — "]
+     (clear-filters-link) [:span.muted " shows only the default set; pick status "
+                           [:code "all"] " to include closed."]]))
+
+(def ^:private status-options
+  ;; "" is bd's default set — NOT the same as status=open (it keeps
+  ;; in_progress/blocked/deferred too); the label says so (FR-024c).
+  [["" "not closed (default)"]
+   ["open" "open"] ["in_progress" "in_progress"] ["blocked" "blocked"]
+   ["deferred" "deferred"] ["closed" "closed"] ["all" "all"]])
+
+(defn- toolbar
+  "Filter form (search + selects, options derived from the workspace's own
+   data) and, when filters are active, the visible active-filter line with the
+   MATCH count (FR-002f — context rows don't count) and a one-action clear."
+  [params all-issues match-count]
+  (let [opt     (fn [vs] (cons ["" "—"] (map #(vector % %) vs)))
+        selects [{:param :status :signal "gstatus" :label "Status"
+                  :options status-options}
+                 {:param :type :signal "gtype" :label "Type"
+                  :options (opt (sort (distinct (keep :type all-issues))))}
+                 {:param :priority :signal "gpriority" :label "Priority"
+                  :options (cons ["" "—"]
+                                 (map #(vector (str %) (str "P" % (when (zero? %) " (highest)")))
+                                      (range 5)))}
+                 {:param :assignee :signal "gassignee" :label "Assignee"
+                  :options (opt (sort (distinct (keep :assignee all-issues))))}
+                 {:param :label :signal "glabel" :label "Label (must have)"
+                  :options (opt (sort (distinct (mapcat :labels all-issues))))}]]
+    [:div.grid-toolbar
+     (grid/filter-form "/" params {:placeholder "Filter title (case-insensitive)…"
+                                   :filters extra-filters
+                                   :selects selects})
+     (when (filters-active? params)
+       [:p.active-filters
+        [:span.muted "Active filters: "]
+        (->> [[:q "title~"] [:status "status="] [:type "type="]
+              [:priority "priority="] [:assignee "assignee="] [:label "label(all)="]]
+             (keep (fn [[k label]] (when-let [v (get params k)] (str label v))))
+             (string/join ", "))
+        (str " — " match-count (if (= 1 match-count) " match · " " matches · "))
+        (clear-filters-link)])]))
 
 (defn issue-grid
   "Render the #issue-grid morph target for one workspace + params: fetch the
@@ -212,10 +265,10 @@
         (if-not (:ok? res)
           (grid-shell query (bd-error ws res))
           (let [now        (jt/instant)
-                roots      (-> (:out res)
-                               issue/parse-list
+                parsed     (issue/parse-list (:out res))
+                roots      (-> parsed
                                tree/assemble
-                               (query/filter-tree (query/status-pred (:status params)))
+                               (query/filter-tree (query/filter-pred params))
                                (query/sort-tree (:sort params) (:dir params)))
                 page-roots (query/paginate roots (:page params) page-size)
                 rows       (tree/flatten-tree page-roots)
@@ -227,6 +280,7 @@
               :params      params
               :query       (or query "?page=1")
               :sort-header (fn [sk label p] (grid/sort-header base p sk label extra-filters))
+              :toolbar     (toolbar params parsed (query/count-matches roots))
               :pagination  (grid/pagination base params (count roots)
                                             {:unit      "top-level issue"
                                              :page-size page-size
@@ -299,12 +353,13 @@
   "GET / — the full list page: nav + shell owning the view-state signals, with
    the split master-detail layout (ui-conventions.md §9): #issue-grid and
    #issue-panel as sibling morph targets, each embedded by the same function
-   its fragment endpoint returns."
-  [ctx req]
+   its fragment endpoint returns. `nav-opts` threads add-workspace feedback
+   back into the nav form."
+  [ctx req & [nav-opts]]
   (let [{:keys [params registry ws]} (resolve-request ctx req)]
     (render-html "Monocle"
                  (nav/top-nav (nav-workspaces registry ws) ws
-                              {:error (:error registry)})
+                              (merge {:error (:error registry)} nav-opts))
                  (grid/view-shell
                   {:grid-url       (grid/grid-url "/")
                    :params         params
@@ -363,3 +418,18 @@
        :headers {"Location" "/"}
        :cookies {ws-cookie {:value path :path "/" :http-only true :same-site :lax}}}
       {:status 303 :headers {"Location" "/"}})))
+
+(defn add-workspace
+  "POST /workspace/add — validate and persist a new workspace (US5). Success
+   (including an already-registered path, FR-017) selects the entry and
+   redirects to `/`; a rejection re-renders the page with the failed check
+   named and the file untouched (FR-016)."
+  [ctx req]
+  (let [input  (get-in req [:form-params "path"])
+        result (workspace/add-workspace! (:workspace/registry ctx) input)]
+    (if (:ok? result)
+      {:status  303
+       :headers {"Location" "/"}
+       :cookies {ws-cookie {:value (:path result) :path "/"
+                            :http-only true :same-site :lax}}}
+      (list-page ctx req {:add-error (:message result) :add-value input}))))
