@@ -14,6 +14,7 @@
             [reitit.ring.middleware.exception :as exception]
             [reitit.ring.middleware.muuntaja :as muuntaja]
             [reitit.ring.middleware.parameters :as parameters]
+            [ring.middleware.cookies :as cookies]
             [taoensso.telemere :as log]))
 
 (defn- wrap-request-log
@@ -42,11 +43,18 @@
                       [:formats "application/json" :encoder-opts :pretty] true)))
 
 (defn make-handler
-  "Build the ring handler. `ctx` is the integrant component map for :http/server."
-  [_ctx]
+  "Build the ring handler. `ctx` is the integrant component map for
+   :http/server — handlers receive it from this closure (Principle II).
+   Handler BODIES hot-reload via the var refs; adding or reshaping a route
+   needs (reset)."
+  [ctx]
   (-> (ring/ring-handler
        (ring/router
-        [["/" {:get {:handler #'views/home-page}}]
+        [["/" {:get {:handler (fn [req] (#'views/list-page ctx req))}}]
+         ["/grid" {:get {:handler (fn [req] (#'views/grid-fragment ctx req))}}]
+         ["/panel" {:get {:handler (fn [req] (#'views/panel-fragment ctx req))}}]
+         ["/issue/:id" {:get {:handler (fn [req] (#'views/issue-page ctx req))}}]
+         ["/workspace/select" {:post {:handler (fn [req] (#'views/select-workspace ctx req))}}]
          ["/healthz" {:get {:handler (fn [_] {:status 200 :body "ok"})}}]
          ["/assets/*" (ring/create-resource-handler {:root "public"})]]
         {:data      {:muuntaja   muuntaja-instance
@@ -59,6 +67,7 @@
                                                         :data  {:msg "Unhandled exception"}})
                                              {:status 500 :body {:error "Internal server error"}})}))
                                   parameters/parameters-middleware
+                                  cookies/wrap-cookies
                                   muuntaja/format-middleware
                                   coercion/coerce-exceptions-middleware
                                   coercion/coerce-request-middleware
@@ -69,9 +78,11 @@
         (ring/create-default-handler)))
       wrap-request-log))
 
-(defmethod ig/init-key :http/server [_ {:keys [port] :as ctx}]
-  (let [server (hk/run-server (make-handler ctx) {:port port})]
-    (log/log! {:level :info :data {:msg "HTTP server started" :port port}})
+(defmethod ig/init-key :http/server [_ {:keys [port ip] :as ctx}]
+  ;; :ip must be explicit: http-kit defaults to 0.0.0.0, and the loopback bind
+  ;; is the only security control Monocle has (FR-027).
+  (let [server (hk/run-server (make-handler ctx) {:port port :ip ip})]
+    (log/log! {:level :info :data {:msg "HTTP server started" :port port :ip ip}})
     server))
 
 (defmethod ig/halt-key! :http/server [_ stop-fn]

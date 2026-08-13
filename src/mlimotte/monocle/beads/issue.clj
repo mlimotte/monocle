@@ -1,0 +1,115 @@
+(ns mlimotte.monocle.beads.issue
+  "The ONLY parser of bd's JSON (Principle I.3): converts bd issue objects to
+   Monocle issue maps per specs/001-bd-issue-list/data-model.md. A change in
+   bd's output shape must break here and nowhere else.
+
+   bd omits empty fields entirely, so every issue carries a different subset of
+   keys — nothing downstream may assume a key is present, and this parser never
+   invents one (absent stays absent; :labels is absent, not []).
+
+   Two source shapes, neither a superset of the other (research.md M6):
+   - `bd list --json`: roll-up counts; `dependencies` are EDGE records
+     (issue_id/depends_on_id) with no id or title — dropped here.
+   - `bd show --long --json`: an ARRAY of one issue; relations are full
+     records, reduced to :id :title :status :relation at parse time so the
+     inlined descriptions never reach a renderer (FR-031)."
+  (:require [java-time.api :as jt]))
+
+(defn- parse-instant
+  "ISO timestamp string → Instant, nil when absent or unparseable."
+  [s]
+  (when s
+    (try (jt/instant s)
+         (catch Exception _
+           (try (jt/instant (jt/offset-date-time s))
+                (catch Exception _ nil))))))
+
+(defn- parse-relations
+  "Relation records → [{:id :title :status :relation}], keeping ONLY those four
+   fields (FR-031). Records without an :id (bd list's edge records) are
+   dropped. nil when nothing survives, so the key stays absent."
+  [rels]
+  (not-empty
+   (into []
+         (keep (fn [{:keys [id title status dependency_type]}]
+                 (when id
+                   (cond-> {:id id}
+                     title           (assoc :title title)
+                     status          (assoc :status status)
+                     dependency_type (assoc :relation dependency_type)))))
+         rels)))
+
+(def ^:private field-specs
+  "bd JSON key → [monocle key, convert]. A convert returning nil drops the key."
+  {:id                  [:id identity]
+   :title               [:title identity]
+   :status              [:status identity]
+   :issue_type          [:type identity]
+   :priority            [:priority identity]
+   :assignee            [:assignee identity]
+   :owner               [:owner identity]
+   :labels              [:labels #(not-empty (vec %))]
+   :parent              [:parent identity]
+   :created_at          [:created-at parse-instant]
+   :updated_at          [:updated-at parse-instant]
+   :started_at          [:started-at parse-instant]
+   :closed_at           [:closed-at parse-instant]
+   :close_reason        [:close-reason identity]
+   :description         [:description identity]
+   :design              [:design identity]
+   :acceptance_criteria [:acceptance identity]
+   :notes               [:notes identity]
+   :estimated_minutes   [:estimated-minutes identity]
+   :created_by          [:created-by identity]
+   :comment_count       [:comment-count identity]
+   :dependency_count    [:dependency-count identity]
+   :dependent_count     [:dependent-count identity]
+   :dependencies        [:dependencies parse-relations]
+   :dependents          [:dependents parse-relations]})
+
+(defn parse-issue
+  "One bd JSON issue object (keyword keys) → an issue map. Only keys bd
+   reported appear in the result."
+  [m]
+  (reduce-kv (fn [acc bd-k [k f]]
+               (if-some [v (get m bd-k)]
+                 (if-some [pv (f v)] (assoc acc k pv) acc)
+                 acc))
+             {} field-specs))
+
+(defn parse-list
+  "`bd list --json` output (a flat array) → vector of issue maps."
+  [arr]
+  (mapv parse-issue arr))
+
+(defn parse-show
+  "`bd show <id> --long --json` output (an array of one) → one issue map,
+   nil when empty."
+  [arr]
+  (some-> (first arr) parse-issue))
+
+(defn parse-comments
+  "`bd comments <id> --json` output → [{:id :author :text :created-at}].
+   Shape VERIFIED 2026-08-13 against bd 1.0.3 by creating a comment in a
+   scratch workspace (resolves research.md O1): objects carry id, issue_id,
+   author, text, created_at."
+  [arr]
+  (mapv (fn [{:keys [id author text created_at]}]
+          (cond-> {}
+            id         (assoc :id id)
+            author     (assoc :author author)
+            text       (assoc :text text)
+            created_at (assoc :created-at (parse-instant created_at))))
+        arr))
+
+(defn date-cell
+  "The status-aware date (FR-002b/c): the most recent lifecycle event a row can
+   prove, as {:event :closed|:started|:created :at Instant}. Presence-driven —
+   an issue missing the date its state calls for falls down the chain rather
+   than rendering blank, and the cell names whichever event it settled on.
+   :created-at is the guaranteed floor (869/869 measured)."
+  [{:keys [closed-at started-at created-at]}]
+  (cond
+    closed-at  {:event :closed :at closed-at}
+    started-at {:event :started :at started-at}
+    :else      {:event :created :at created-at}))

@@ -1,0 +1,74 @@
+#!/bin/bash
+# Launch Monocle: start the server (unless one is already running) and open
+# the DEFAULT browser at it (FR-018). The directory this is invoked from
+# becomes the default workspace (FR-019). Prerequisite failures exit non-zero
+# with an actionable message; a missing browser is NOT a failure — the URL is
+# printed and the server keeps serving (FR-020).
+#
+# /bin/bash (not env) so `PATH= bin/monocle` still reaches the prereq checks
+# below, which run before anything external so they can name what's missing.
+#
+# Usage: bin/monocle [--no-browser]
+set -euo pipefail
+
+# ── prerequisites (FR-020) — builtins only until these pass ─────────────────
+if ! command -v bd >/dev/null 2>&1; then
+  echo "error: 'bd' not found on PATH. Install beads: https://github.com/steveyegge/beads" >&2
+  exit 1
+fi
+if ! command -v clojure >/dev/null 2>&1; then
+  echo "error: 'clojure' not found on PATH. Install the Clojure CLI: https://clojure.org/guides/install_clojure" >&2
+  exit 1
+fi
+if ! command -v java >/dev/null 2>&1; then
+  echo "error: 'java' not found on PATH. Install a JDK (e.g. temurin)." >&2
+  exit 1
+fi
+
+PORT="${MONOCLE_SERVER_PORT:-7410}"
+URL="http://localhost:${PORT}/"
+MONOCLE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LAUNCH_DIR="$(pwd)"
+NO_BROWSER=0
+[[ "${1:-}" == "--no-browser" ]] && NO_BROWSER=1
+
+open_browser() {
+  [[ "$NO_BROWSER" == 1 ]] && return 1
+  if command -v open >/dev/null 2>&1; then open "$URL" 2>/dev/null && return 0; fi
+  if command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL" 2>/dev/null && return 0; fi
+  return 1
+}
+
+healthy() { curl -fsS --max-time 2 "${URL}healthz" >/dev/null 2>&1; }
+
+# ── already running? never start a second server (FR-018) ───────────────────
+if healthy; then
+  echo "Monocle is already running at $URL"
+  open_browser || echo "Open $URL in your browser."
+  exit 0
+fi
+
+echo "Starting Monocle (workspace: $LAUNCH_DIR) …"
+cd "$MONOCLE_DIR"
+MONOCLE_DEFAULT_WORKSPACE="$LAUNCH_DIR" clojure -M -m mlimotte.monocle.main &
+SERVER_PID=$!
+trap 'kill "$SERVER_PID" 2>/dev/null || true' INT TERM
+
+# ── wait for the server, then open the browser ──────────────────────────────
+for _ in $(seq 1 120); do
+  if healthy; then
+    echo "Monocle is running at $URL"
+    open_browser || echo "No browser could be opened — open $URL yourself."
+    wait "$SERVER_PID"
+    exit 0
+  fi
+  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    echo "error: the Monocle server exited before it became healthy (see output above)." >&2
+    exit 1
+  fi
+  sleep 0.5
+done
+
+echo "error: server did not become healthy after 60s; stopping it." >&2
+kill "$SERVER_PID" 2>/dev/null || true
+exit 1

@@ -12,3 +12,273 @@
   color: var(--mc-muted-fg);
   font-size: var(--mc-font-size-sm);
 }
+
+/* ── top nav ──────────────────────────────────────────────────────────────── */
+.top-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-gap-md);
+  padding-block: var(--mc-gap-sm);
+  border-bottom: var(--mc-hairline) solid var(--mc-line);
+  margin-bottom: var(--mc-gap-md);
+}
+
+.nav-brand {
+  font-weight: bold;
+  color: var(--mc-fg);
+}
+
+.nav-ws-form {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-gap-sm);
+  margin-bottom: 0;
+}
+
+.nav-ws-form select {
+  margin-bottom: 0;
+  width: auto;
+}
+
+.nav-ws-label {
+  color: var(--mc-muted-fg);
+  font-size: var(--mc-font-size-sm);
+}
+
+.nav-warning {
+  color: var(--mc-status-warn-fg);
+  font-size: var(--mc-font-size-sm);
+}
+
+/* ── grid ─────────────────────────────────────────────────────────────────── */
+/* Ported from thread's office grid; its inline style="" attributes became the
+   class hooks below (research.md D7). */
+.monocle-grid table {
+  font-size: var(--mc-font-size-sm);
+}
+
+.monocle-grid .grid-empty {
+  color: var(--mc-muted-fg);
+}
+
+.monocle-grid .grid-sort-link {
+  text-decoration: none;
+  color: inherit;
+}
+
+.monocle-grid .grid-sort-caret {
+  opacity: var(--mc-sort-caret-opacity);
+}
+
+.grid-filter-form {
+  display: flex;
+  gap: var(--mc-gap-sm);
+  align-items: end;
+}
+
+.grid-filter-q {
+  flex: 1 1 auto;
+  min-width: var(--mc-filter-q-min-w);
+}
+
+.grid-filter-field {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--mc-font-size-sm);
+}
+
+.grid-filter-select {
+  min-width: var(--mc-filter-select-min-w);
+}
+
+.grid-filter-btn {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+/* ── tree depth ───────────────────────────────────────────────────────────── */
+/* Indentation is depth × the indent-step token, applied to the title cell.
+   Depths 0–2 are the observed range; rules run to 5 for headroom — a deeper
+   row renders at depth-5's indent rather than unindented. */
+.monocle-grid tr.depth-1 .cell-title { padding-left: calc(1 * var(--mc-tree-indent-step)); }
+.monocle-grid tr.depth-2 .cell-title { padding-left: calc(2 * var(--mc-tree-indent-step)); }
+.monocle-grid tr.depth-3 .cell-title { padding-left: calc(3 * var(--mc-tree-indent-step)); }
+.monocle-grid tr.depth-4 .cell-title { padding-left: calc(4 * var(--mc-tree-indent-step)); }
+.monocle-grid tr.depth-5 .cell-title { padding-left: calc(5 * var(--mc-tree-indent-step)); }
+
+/* ── label pills ──────────────────────────────────────────────────────────── */
+.label-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--mc-pill-gap);
+}
+
+.label-pill {
+  background: var(--mc-pill-bg);
+  color: var(--mc-pill-fg);
+  border-radius: var(--mc-pill-radius);
+  padding: var(--mc-pill-pad-y) var(--mc-pill-pad-x);
+  font-size: var(--mc-font-size-xs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* ── date cell ────────────────────────────────────────────────────────────── */
+.monocle-grid .date-cell {
+  white-space: nowrap;
+  color: var(--mc-muted-fg);
+}
+
+/* ── split layout: list + detail panel (ui-conventions.md §9) ─────────────── */
+.issue-split {
+  display: flex;
+  gap: var(--mc-panel-gap);
+  align-items: flex-start;
+  flex-wrap: wrap; /* narrow viewport: panel wraps below — never horizontal scroll */
+}
+
+.issue-split .monocle-grid {
+  flex: 1 1 60%;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.issue-panel {
+  flex: 0 1 var(--mc-panel-w);
+  min-width: var(--mc-panel-min-w);
+  border: var(--mc-hairline) solid var(--mc-panel-border);
+  border-radius: var(--mc-radius);
+  padding: var(--mc-panel-gap);
+  position: sticky;
+  top: var(--mc-gap-sm);
+  max-height: var(--mc-panel-max-h);
+  overflow-y: auto;
+  font-size: var(--mc-font-size-sm);
+}
+
+/* FR-034: dismissed/empty panel gives the list the full width back. The
+   element stays in the DOM — it is the morph target. */
+.issue-panel.panel-empty {
+  display: none;
+}
+
+.issue-panel .panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--mc-gap-sm);
+}
+
+.issue-panel .panel-header h3 {
+  margin-bottom: 0;
+}
+
+.panel-header-actions {
+  display: flex;
+  align-items: baseline;
+  gap: var(--mc-gap-sm);
+  white-space: nowrap;
+}
+
+.panel-dismiss {
+  width: auto;
+  margin: 0;
+  padding: var(--mc-gap-xs) var(--mc-gap-sm);
+  background: none;
+  border: none;
+  color: var(--mc-muted-fg);
+  cursor: pointer;
+}
+
+.panel-title {
+  margin-bottom: var(--mc-gap-sm);
+}
+
+.panel-meta {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: var(--mc-gap-md);
+  row-gap: var(--mc-gap-xs);
+  margin-bottom: var(--mc-gap-md);
+}
+
+.panel-meta dt {
+  color: var(--mc-muted-fg);
+}
+
+.panel-meta dd {
+  margin: 0;
+}
+
+.longform {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--mc-font-size-sm);
+}
+
+.panel-relations ul,
+.panel-comments ul {
+  padding-left: var(--mc-gap-md);
+}
+
+.issue-standalone .issue-panel {
+  position: static;
+  max-height: none;
+  flex-basis: auto;
+}
+
+/* ── rows: selection, focus, context (FR-002f, FR-037) ────────────────────── */
+.monocle-grid tr.grid-row {
+  cursor: pointer;
+}
+
+.monocle-grid tr.grid-row:focus {
+  outline: var(--mc-focus-w) solid var(--mc-link-fg);
+  outline-offset: calc(-1 * var(--mc-focus-w));
+}
+
+.monocle-grid tr.selected {
+  background: var(--mc-selected-row-bg);
+}
+
+.monocle-grid tr.context-row,
+.monocle-grid tr.context-row .row-link {
+  color: var(--mc-context-row-fg);
+}
+
+.monocle-grid .row-link {
+  text-decoration: none;
+  color: inherit;
+}
+
+/* ── bd error state (FR-005) ──────────────────────────────────────────────── */
+.bd-error {
+  border: var(--mc-hairline) solid var(--mc-status-error-fg);
+  border-radius: var(--mc-radius);
+  padding: var(--mc-gap-md);
+}
+
+.bd-error strong {
+  color: var(--mc-status-error-fg);
+}
+
+.bd-error pre {
+  margin-bottom: 0;
+}
+
+/* ── busy indicator (FR-005b) ─────────────────────────────────────────────── */
+/* Hidden until a request has been in flight ~300ms (the transition-delay), so
+   a fast response never flashes it. Returning to idle is instant. */
+.busy-indicator {
+  color: var(--mc-busy-fg);
+  font-size: var(--mc-font-size-sm);
+  opacity: 0;
+  transition: opacity var(--mc-busy-fade);
+  transition-delay: 0s;
+}
+
+.busy-indicator.loading {
+  opacity: 1;
+  transition-delay: var(--mc-busy-delay);
+}

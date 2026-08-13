@@ -292,6 +292,12 @@ an implementation detail." Master-detail does not classify onto §3 as written.
   contract, render nothing when empty, and treat the first populated response as the
   moment to confirm field names. A `^:integration` test should create and read a comment
   in a scratch workspace rather than guessing. Low risk — it affects one panel section.
+
+  **RESOLVED 2026-08-13** (implementation session): a comment was created in a scratch
+  workspace with `bd comments add` and read back with `--json` against bd 1.0.3. The
+  populated shape is an array of objects with **`id`** (UUID), **`issue_id`**,
+  **`author`**, **`text`**, and **`created_at`** (ISO instant). `beads/issue.clj`
+  `parse-comments` implements exactly this; the `^:integration` test re-proves it.
 - **O2 — `bd` version drift.** Monocle depends on `bd` 1.0.3's JSON keys and flag names.
   There is no version negotiation. *Handling*: Principle I.3 already confines parsing to
   `beads/issue.clj`; a startup log line recording `bd --version` makes drift diagnosable.

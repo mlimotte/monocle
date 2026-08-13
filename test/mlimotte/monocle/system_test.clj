@@ -11,6 +11,10 @@
     (is (some? (ig/dependency-graph system/load-config)))
     (is (contains? system/load-config :http/server))))
 
+(deftest server-binds-loopback-by-default
+  ;; FR-027: the loopback bind is the only security control Monocle has.
+  (is (= "127.0.0.1" (get-in system/load-config [:http/server :ip]))))
+
 (deftest state-store-round-trips
   (let [{:keys [:ui/state-store]} (ig/init system/load-config [:ui/state-store])]
     (is (nil? (kvstore/kv-get state-store "absent")))

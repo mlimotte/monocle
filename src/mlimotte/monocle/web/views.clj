@@ -1,9 +1,29 @@
 (ns mlimotte.monocle.web.views
-  "Server-rendered HTML: the page shell every Monocle page wraps itself in, plus
-   the placeholder home page. Rendering only — no data access, no business logic."
-  (:require [hiccup.util :as hu]
+  "Server-rendered pages: the shell every page wraps itself in, and the issue
+   list page with its #issue-grid fragment. Handlers here receive their
+   dependencies (bd client, workspace registry, page size) from the route-table
+   closure in server.clj — nothing reaches for a global.
+
+   The list page follows ui-conventions.md §3/§9: a shell OUTSIDE the morph
+   target owns the view-state signals; GET / embeds the output of the same
+   `issue-grid` function that GET /grid returns (shared-renderer invariant);
+   the canonical query string is stamped on #issue-grid[data-query]."
+  (:require [cheshire.core :as cheshire]
+            [clojure.string :as string]
+            [hiccup.util :as hu]
             [hiccup2.core :as h]
-            [mlimotte.monocle.web.assets :as assets]))
+            [java-time.api :as jt]
+            [mlimotte.monocle.beads.client :as client]
+            [mlimotte.monocle.beads.issue :as issue]
+            [mlimotte.monocle.beads.query :as query]
+            [mlimotte.monocle.beads.tree :as tree]
+            [mlimotte.monocle.web.assets :as assets]
+            [mlimotte.monocle.web.datastar :as datastar]
+            [mlimotte.monocle.web.grid :as grid]
+            [mlimotte.monocle.web.issue-panel :as panel]
+            [mlimotte.monocle.web.nav :as nav]
+            [mlimotte.monocle.workspace :as workspace]
+            [taoensso.telemere :as log]))
 
 (def ^:private pico-cdn
   "https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.classless.min.css")
@@ -23,11 +43,10 @@
       [:link {:rel "stylesheet" :href pico-cdn}]
       [:link {:rel "stylesheet" :href (assets/asset-href "/css/tokens.css")}]
       [:link {:rel "stylesheet" :href (assets/asset-href "/css/app.css")}]
-      [:script {:type "module" :src assets/datastar-cdn}]]
+      [:script {:type "module" :src assets/datastar-cdn}]
+      [:script {:src (assets/asset-href "/js/monocle.js") :defer true}]]
      [:body.monocle-shell
-      [:main
-       [:h1 title]
-       body]]])))
+      [:main body]]])))
 
 (defn render-html
   "Ring response wrapping `body` in the page shell."
@@ -36,9 +55,311 @@
    :headers {"Content-Type" "text/html; charset=utf-8"}
    :body    (apply page-shell title body)})
 
-(defn home-page
-  "Placeholder landing page — proof the shell, assets, and Datastar all load."
-  [_req]
-  (render-html "Monocle"
-               [:p.muted "A viewer for Beads."]
-               [:p "Nothing to see yet — scaffolding only."]))
+;; ---------------------------------------------------------------------------
+;; View params — the query-string surface shared by / and /grid
+;; ---------------------------------------------------------------------------
+
+(def extra-filters
+  "Grid filters beyond the engine's q/status/sort/dir/page, plus the open
+   issue: {:param query-param :signal signal-name}. One fixed signal each —
+   the signal set never grows with the data (Principle IV)."
+  [{:param :type     :signal "gtype"}
+   {:param :priority :signal "gpriority"}
+   {:param :assignee :signal "gassignee"}
+   {:param :label    :signal "glabel"}
+   {:param :issue    :signal "gissue"}
+   {:param :ws       :signal "gws"}])
+
+(defn view-params
+  "Parse the shared view params (contracts/http-routes.md) from a request.
+   Blank values are dropped; :page defaults to 1."
+  [req]
+  (let [qp (:query-params req)
+        p  (fn [k] (let [v (get qp k)] (when-not (string/blank? v) v)))]
+    {:q        (p "q")
+     :status   (p "status")
+     :type     (p "type")
+     :priority (p "priority")
+     :assignee (p "assignee")
+     :label    (p "label")
+     :sort     (p "sort")
+     :dir      (p "dir")
+     :page     (max 1 (or (some-> (p "page") parse-long) 1))
+     :issue    (p "issue")
+     :ws       (p "ws")}))
+
+(def ^:private ws-cookie "monocle-ws")
+
+(defn active-workspace
+  "Resolve the active workspace: the ?ws param when it names a REGISTERED
+   workspace (never an arbitrary path — ws becomes bd's working directory),
+   else the session cookie (FR-010), else the launch directory when it is a
+   workspace (FR-011), else nil."
+  [registry-cfg registry params req]
+  (or (some->> (:ws params) (workspace/find-workspace registry))
+      (some->> (get-in req [:cookies ws-cookie :value])
+               (workspace/find-workspace registry))
+      (workspace/launch-workspace registry-cfg)))
+
+(defn- nav-workspaces
+  "The selector's list: the registry's workspaces, plus the active one when it
+   is not registered (e.g. an unregistered launch directory)."
+  [registry active]
+  (if (and active (not (workspace/find-workspace registry (:path active))))
+    (conj (:workspaces registry) active)
+    (:workspaces registry)))
+
+;; ---------------------------------------------------------------------------
+;; The issue grid — the #issue-grid morph target (shared renderer)
+;; ---------------------------------------------------------------------------
+
+(defn- open-issue-js
+  "Datastar click expression opening `id` in the detail panel: set the single
+   $gissue signal, fetch ONLY the panel (D2 — the list is not re-rendered).
+   The id enters the JS context via cheshire (Principle VI). Modified clicks
+   fall through to the row's real link (FR-038)."
+  [id]
+  (str "if(!(evt.ctrlKey||evt.metaKey||evt.shiftKey)){evt.preventDefault();"
+       "$gissue=" (cheshire/generate-string id) ";"
+       "@get('/panel'+" (grid/signal-query-js extra-filters) ")}"))
+
+(def ^:private dismiss-js
+  "Datastar expression dismissing the panel (FR-034): clear $gissue and
+   refetch the (now empty) panel — a state change, not a CSS hide."
+  (str "$gissue='';@get('/panel'+" (grid/signal-query-js extra-filters) ")"))
+
+(defn- issue-columns
+  "Column spec for the issue list. Defaults per the spec's Assumptions: id,
+   status, type, priority, title, assignee, labels, and the status-aware date.
+   The title is a REAL link to the full-page address (FR-038)."
+  [now ws]
+  [{:key :id       :header "Id"       :sort-key "id"       :render :id :td-class "cell-id"}
+   {:key :status   :header "Status"   :sort-key "status"   :render :status}
+   {:key :type     :header "Type"     :sort-key "type"     :render :type}
+   {:key :priority :header "Pri"      :sort-key "priority" :render #(some->> (:priority %) (str "P"))}
+   {:key :title    :header "Title"    :sort-key "title"    :td-class "cell-title"
+    :render (fn [row] [:a.row-link {:href (panel/issue-href ws (:id row))} (:title row)])}
+   {:key :assignee :header "Assignee" :sort-key "assignee" :render :assignee}
+   {:key :labels   :header "Labels"   :render #(grid/label-pills (:labels %))}
+   {:key :date     :header "Date"     :sort-key "date"     :render #(grid/date-cell now %)}])
+
+(defn- issue-row-attrs
+  "Per-row attributes: depth class (FR-002d), context marking (FR-002f), the
+   selection mirror — ONE attribute per row, ZERO signals per row (Principle
+   IV.2) — the panel-open click, and focusability for keyboard nav (FR-037)."
+  [row]
+  {:class (cond-> (grid/depth-class row)
+            (false? (:match? row)) (str " context-row"))
+   :tabindex -1
+   "data-class:selected" (str "$gissue===" (cheshire/generate-string (:id row)))
+   "data-on:click" (open-issue-js (:id row))})
+
+(defn- grid-shell
+  "The #issue-grid element for non-table states (no workspace, bd failure) —
+   same id and data-query stamp as the real grid, so morphs still land."
+  [query & body]
+  [:div {:id "issue-grid" :class "monocle-grid" :data-query (or query "?page=1")}
+   body])
+
+(defn- bd-error
+  "The FR-005 error state: what failed and its stderr, inside the morph target.
+   Never an empty table."
+  [ws res]
+  [:div.bd-error
+   [:p [:strong "bd failed"] " for " [:code (:path ws)]]
+   [:p.muted [:code (string/join " " (:cmd res))]]
+   [:pre (or (not-empty (:stderr res))
+             (when (= :timeout (:kind res))
+               (str "Timed out after " (:timeout-ms res) "ms — process killed."))
+             (str "failure: " (:kind res)))]])
+
+(defn- filters-active?
+  "True when any user-visible filter narrows the set beyond the default."
+  [params]
+  (boolean (some params [:q :status :type :priority :assignee :label])))
+
+(defn- empty-state
+  "FR-006: a distinguishable message, never a blank table. The default view
+   hides closed issues; saying so keeps the exclusion visible (FR-003)."
+  [params]
+  (if (filters-active? params)
+    [:span "No issues match the active filters."]
+    [:span "No open issues in this workspace. "
+     [:span.muted "Closed issues are hidden by the default status filter."]]))
+
+(defn issue-grid
+  "Render the #issue-grid morph target for one workspace + params: fetch the
+   workspace's FULL set (the tree requires it — FR-024a), assemble, filter,
+   sort, page, render. bd failures render an error state inside the target
+   (FR-005), never an empty table."
+  [{:keys [beads-client page-size]} ws params]
+  (let [query (grid/query-string params extra-filters)]
+    (cond
+      (not ws)
+      (grid-shell query [:p.muted "Choose a workspace using the selector above."])
+
+      ;; FR-012: unreachable — re-derived on every read, never cached. The nav
+      ;; sits outside this target, so other workspaces remain selectable.
+      (not (:reachable? ws))
+      (grid-shell query
+                  [:div.bd-error
+                   [:p [:strong "Workspace unreachable"] ": " [:code (:path ws)]]
+                   [:p "The directory is missing or contains no " [:code ".beads/"]
+                    " — pick another workspace above."]])
+
+      :else
+      (let [res (client/list-issues beads-client (:path ws))]
+        (if-not (:ok? res)
+          (grid-shell query (bd-error ws res))
+          (let [now        (jt/instant)
+                roots      (-> (:out res)
+                               issue/parse-list
+                               tree/assemble
+                               (query/filter-tree (query/status-pred (:status params)))
+                               (query/sort-tree (:sort params) (:dir params)))
+                page-roots (query/paginate roots (:page params) page-size)
+                rows       (tree/flatten-tree page-roots)
+                base       "/"]
+            (grid/render-grid
+             {:grid-id     "issue-grid"
+              :columns     (issue-columns now ws)
+              :rows        rows
+              :params      params
+              :query       (or query "?page=1")
+              :sort-header (fn [sk label p] (grid/sort-header base p sk label extra-filters))
+              :pagination  (grid/pagination base params (count roots)
+                                            {:unit      "top-level issue"
+                                             :page-size page-size
+                                             :filters   extra-filters})
+              :row-attrs   issue-row-attrs
+              :empty-state (empty-state params)})))))))
+
+;; ---------------------------------------------------------------------------
+;; The issue panel — the #issue-panel morph target (shared renderer)
+;; ---------------------------------------------------------------------------
+
+(defn issue-panel
+  "Render the #issue-panel morph target: empty when no issue is open, the full
+   detail otherwise — re-read from bd on EVERY request (FR-036). `standalone?`
+   drops the panel chrome (dismiss, open-full-page) for the /issue/:id page.
+   Returns {:element hiccup :found? bool}."
+  [{:keys [beads-client]} ws params & {:keys [standalone?]}]
+  (let [query   (or (grid/query-string params extra-filters) "?page=1")
+        id      (:issue params)
+        open    (when-not standalone? open-issue-js)
+        dismiss (when-not standalone? dismiss-js)]
+    (cond
+      (or (nil? ws) (nil? id))
+      {:element (panel/empty-panel query) :found? true}
+
+      :else
+      (let [res (client/show-issue beads-client (:path ws) id)]
+        (cond
+          (:ok? res)
+          (if-let [parsed (issue/parse-show (:out res))]
+            (let [cres     (client/comments beads-client (:path ws) id)
+                  comments (if (:ok? cres)
+                             (issue/parse-comments (:out cres))
+                             (do (log/log! {:level :warn
+                                            :data  {:msg "bd comments failed"
+                                                    :id id :kind (:kind cres)}})
+                                 []))]
+              {:element (panel/render {:ws ws :issue parsed :comments comments
+                                       :query query :open-js open
+                                       :dismiss-js dismiss})
+               :found? true})
+            {:element (panel/not-found ws id query dismiss) :found? false})
+
+          ;; bd exits 1 with this stderr for an unknown id — a not-found state,
+          ;; not an error state (FR-035)
+          (and (= :exit (:kind res))
+               (re-find #"no issues? found" (str (:stderr res))))
+          {:element (panel/not-found ws id query dismiss) :found? false}
+
+          :else
+          {:element [:aside {:id "issue-panel" :class "issue-panel" :data-query query}
+                     (bd-error ws res)]
+           :found? false})))))
+
+;; ---------------------------------------------------------------------------
+;; Handlers
+;; ---------------------------------------------------------------------------
+
+(defn- resolve-request
+  "params + active workspace for a request."
+  [ctx req]
+  (let [params   (view-params req)
+        reg-cfg  (:workspace/registry ctx)
+        registry (workspace/read-registry reg-cfg)]
+    {:params   params
+     :registry registry
+     :ws       (active-workspace reg-cfg registry params req)}))
+
+(defn list-page
+  "GET / — the full list page: nav + shell owning the view-state signals, with
+   the split master-detail layout (ui-conventions.md §9): #issue-grid and
+   #issue-panel as sibling morph targets, each embedded by the same function
+   its fragment endpoint returns."
+  [ctx req]
+  (let [{:keys [params registry ws]} (resolve-request ctx req)]
+    (render-html "Monocle"
+                 (nav/top-nav (nav-workspaces registry ws) ws
+                              {:error (:error registry)})
+                 (grid/view-shell
+                  {:grid-url       (grid/grid-url "/")
+                   :params         params
+                   :filters        extra-filters
+                   ;; back/forward must restore the panel too (FR-033)
+                   :popstate-extra "@get('/panel'+(location.search||''))"}
+                  ;; Busy indicator (FR-005b): $fetching is set by data-indicator
+                  ;; on every fetching control; CSS delays visibility ~300ms so
+                  ;; fast responses never flash. Lives OUTSIDE the morph targets.
+                  [:span#busy.busy-indicator
+                   {"data-class:loading" "$fetching"} "loading…"]
+                  [:div.issue-split
+                   (issue-grid ctx ws params)
+                   (:element (issue-panel ctx ws params))]))))
+
+(defn grid-fragment
+  "GET /grid — the #issue-grid fragment ONLY. No data-signals here: the
+   view-state signals live on the shell, outside the morph target."
+  [ctx req]
+  (let [{:keys [params ws]} (resolve-request ctx req)]
+    (datastar/html-fragment (issue-grid ctx ws params))))
+
+(defn panel-fragment
+  "GET /panel — the #issue-panel fragment ONLY (FR-028): a row activation
+   fetches this and morphs the panel, never the list."
+  [ctx req]
+  (let [{:keys [params ws]} (resolve-request ctx req)]
+    (datastar/html-fragment (:element (issue-panel ctx ws params)))))
+
+(defn issue-page
+  "GET /issue/:id — the standalone full page for one issue (FR-032), target of
+   every row's real link (FR-038). 404 with the same not-found body when the
+   id is absent from the active workspace."
+  [ctx req]
+  (let [{:keys [params registry ws]} (resolve-request ctx req)
+        id     (get-in req [:path-params :id])
+        params (assoc params :issue id)
+        {:keys [element found?]} (issue-panel ctx ws params :standalone? true)]
+    (-> (render-html (or id "Monocle")
+                     (nav/top-nav (nav-workspaces registry ws) ws
+                                  {:error (:error registry)})
+                     [:div.issue-standalone element])
+        (assoc :status (if found? 200 404)))))
+
+(defn select-workspace
+  "POST /workspace/select — set the session's active workspace (FR-009/010)
+   and redirect to a bare `/`: a fresh page with NO query params, so a filter
+   active in the previous workspace is cleared rather than silently applied to
+   the new one (US4 scenario 4). Only a registered workspace is accepted —
+   the value becomes bd's working directory."
+  [ctx req]
+  (let [path     (get-in req [:form-params "ws"])
+        registry (workspace/read-registry (:workspace/registry ctx))]
+    (if (workspace/find-workspace registry path)
+      {:status  303
+       :headers {"Location" "/"}
+       :cookies {ws-cookie {:value path :path "/" :http-only true :same-site :lax}}}
+      {:status 303 :headers {"Location" "/"}})))

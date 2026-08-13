@@ -32,4 +32,39 @@
   --mc-main-max-w: 80rem;
   --mc-main-pad-x: 2rem;
   --mc-font-size-sm: 0.85rem;
+  --mc-font-size-xs: 0.75rem;
+
+  /* label pill */
+  --mc-pill-bg: #e8ecf6;
+  --mc-pill-fg: #33436e;
+  --mc-pill-radius: 999px;
+  --mc-pill-pad-y: 0.1rem;
+  --mc-pill-pad-x: 0.55rem;
+  --mc-pill-gap: 0.25rem;
+
+  /* detail panel */
+  --mc-panel-w: 34rem;
+  --mc-panel-min-w: 20rem;
+  --mc-panel-border: var(--mc-line);
+  --mc-panel-gap: 1rem;
+  --mc-panel-max-h: calc(100vh - 2rem);
+
+  /* tree depth — indentation is depth × step (depths 0–2 observed) */
+  --mc-tree-indent-step: 1.25rem;
+
+  /* context rows (shown only as ancestors of a match, FR-002f) */
+  --mc-context-row-fg: #99a;
+
+  /* busy indicator */
+  --mc-busy-delay: 300ms;
+  --mc-busy-fade: 120ms;
+  --mc-busy-fg: #33559e;
+
+  /* row selection */
+  --mc-selected-row-bg: #e3ebfb;
+
+  /* grid chrome */
+  --mc-sort-caret-opacity: 0.55;
+  --mc-filter-q-min-w: 16rem;
+  --mc-filter-select-min-w: 12rem;
 }

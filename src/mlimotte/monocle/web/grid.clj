@@ -1,0 +1,267 @@
+(ns mlimotte.monocle.web.grid
+  "Generic, column-spec-driven read-only Datastar grid — the render half of
+   thread's office grid engine, minus everything editing- or Datomic-bound
+   (research.md M8). The source's inline styles became app.css class hooks
+   (D7).
+
+   A column is a map:
+     {:key      keyword    ; column id
+      :header   string
+      :sort-key string     ; optional; presence makes the header a sort link
+      :render   (fn [row] hiccup)
+      :td-class string}    ; optional <td> class (width etc.)
+
+   View-state signals (owned by view-shell, seeded from server params):
+   gq gstatus gsort gdir gpage, plus one per extra filter. Controls mutate the
+   LIVE signals then @get the grid fragment, so every action is
+   position-independent across morphs (a baked ?page=2 would freeze after the
+   first morph — ui-conventions.md §3). Every param value is URL-encoded: these
+   strings land in hrefs AND inside single-quoted JS string literals in
+   data-on:* attributes, where a raw quote is reflected XSS (Principle VI)."
+  (:require [cheshire.core :as cheshire]
+            [clojure.string :as string]
+            [java-time.api :as jt]
+            [mlimotte.monocle.beads.issue :as issue])
+  (:import (java.net URLEncoder)))
+
+(defn norm-blank
+  "Trimmed non-empty string, or nil."
+  [s]
+  (not-empty (string/trim (str s))))
+
+(defn truncate
+  "`s` cut to `n` chars with an ellipsis."
+  [s n]
+  (let [s (str s)] (if (> (count s) n) (str (subs s 0 n) "…") s)))
+
+;; ---------------------------------------------------------------------------
+;; Issue-list cell renderers (US1) — the parts thread's flat grid did not have
+;; ---------------------------------------------------------------------------
+
+(defn relative-time
+  "Instant → \"3d ago\" / \"in 3d\" — coarse, single-unit, never negative."
+  [now at]
+  (let [past?   (not (jt/before? now at))
+        sec     (abs (jt/time-between now at :seconds))
+        [n u]   (cond
+                  (< sec 60)       [nil "just now"]
+                  (< sec 3600)     [(quot sec 60) "m"]
+                  (< sec 86400)    [(quot sec 3600) "h"]
+                  (< sec 604800)   [(quot sec 86400) "d"]
+                  (< sec 31536000) [(quot sec 604800) "w"]
+                  :else            [(quot sec 31536000) "y"])]
+    (cond
+      (nil? n) u
+      past?    (str n u " ago")
+      :else    (str "in " n u))))
+
+(defn date-cell
+  "The status-aware date cell (FR-002b/c): \"closed 3d ago\", with the absolute
+   timestamp on the element's title so it stays inspectable."
+  [now issue-row]
+  (let [{:keys [event at]} (issue/date-cell issue-row)]
+    (if at
+      [:span.date-cell {:title (str at)}
+       (str (name event) " " (relative-time now at))]
+      "—")))
+
+(defn label-pills
+  "Labels as discrete badges (FR-002a); nil (no markup at all) when none."
+  [labels]
+  (when (seq labels)
+    [:span.label-pills
+     (for [l labels] [:span.label-pill l])]))
+
+(defn depth-class
+  "Row class marking tree depth (FR-002d) — indentation is CSS driven by the
+   indent-step token, never an inline style."
+  [row]
+  (str "grid-row depth-" (:depth row 0)))
+
+;; ---------------------------------------------------------------------------
+;; Query strings and fetch expressions
+;; ---------------------------------------------------------------------------
+
+(defn query-string
+  "\"?q=…&status=…&sort=…&dir=…&page=N\" for the non-blank params (stable
+   order), or nil. Every value is URL-encoded (Principle VI). `filters` is a
+   vector of {:param kw} maps appended after the standard params so extra grid
+   filters round-trip too."
+  [{:keys [q status sort dir page] :as params} & [filters]]
+  (let [enc #(URLEncoder/encode ^String (str %) "UTF-8")
+        qs  (cond-> []
+              (not (string/blank? q))      (conj (str "q=" (enc q)))
+              (not (string/blank? status)) (conj (str "status=" (enc status)))
+              (not (string/blank? sort))   (conj (str "sort=" (enc sort)))
+              (not (string/blank? dir))    (conj (str "dir=" (enc dir)))
+              page                         (conj (str "page=" page)))
+        qs  (reduce (fn [qs {:keys [param]}]
+                      (let [v (get params param)]
+                        (cond-> qs
+                          (not (string/blank? (str v)))
+                          (conj (str (name param) "=" (enc v))))))
+                    qs filters)]
+    (when (seq qs) (str "?" (string/join "&" qs)))))
+
+(defn grid-url
+  "Fragment endpoint for a page `base-url` (\"/\" → \"/grid\")."
+  [base-url]
+  (str (string/replace base-url #"/+$" "") "/grid"))
+
+(defn signal-query-js
+  "JS expression building the grid query string from the live view-state
+   signals — the position-independent target for every nav control. `filters`
+   appends each extra filter's `&<param>=<$signal>`."
+  [& [filters]]
+  (str "'?q='+encodeURIComponent($gq||'')+'&status='+encodeURIComponent($gstatus||'')"
+       "+'&sort='+encodeURIComponent($gsort||'')+'&dir='+encodeURIComponent($gdir||'')"
+       "+'&page='+($gpage||1)"
+       (apply str (for [{:keys [param signal]} filters]
+                    (str "+'&" (name param) "='+encodeURIComponent($" signal "||'')")))))
+
+(defn fetch-js
+  "evt.preventDefault(), apply `mutation` to the view-state signals, then @get
+   the grid fragment built from the (mutated) signals."
+  [base-url mutation & [filters]]
+  (str "evt.preventDefault(); " mutation
+       " @get('" (grid-url base-url) "'+" (signal-query-js filters) ")"))
+
+;; ---------------------------------------------------------------------------
+;; Shell + navigation chrome
+;; ---------------------------------------------------------------------------
+
+(defn view-shell
+  "Stable wrapper owning the view-state signals, seeded from the server's
+   current `params`. Lives OUTSIDE the grid so morphs never reset it
+   (ui-conventions.md §3). Back/forward resets the signals from the URL and
+   refetches. `filters` is a vector of {:param kw :signal str} for extra grid
+   filters — each gets its own seeded signal and popstate reset.
+   `popstate-extra` (opts) appends further JS to the popstate handler (e.g.
+   refetching a second morph target)."
+  [{:keys [grid-url params filters popstate-extra]} & body]
+  (into [:div {"data-indicator:fetching" true
+               :data-signals__ifmissing
+               (cheshire/generate-string
+                (into {"gq"     (or (:q params) "")
+                       "gstatus" (or (:status params) "")
+                       "gsort"  (or (:sort params) "")
+                       "gdir"   (or (:dir params) "")
+                       "gpage"  (or (:page params) 1)}
+                      (for [{:keys [param signal]} filters]
+                        [signal (or (get params param) "")])))
+               "data-on:popstate__window"
+               (str "let p=new URLSearchParams(location.search);"
+                    "$gq=p.get('q')||'';$gstatus=p.get('status')||'';"
+                    "$gsort=p.get('sort')||'';$gdir=p.get('dir')||'';"
+                    "$gpage=parseInt(p.get('page')||'1');"
+                    (apply str (for [{:keys [param signal]} filters]
+                                 (str "$" signal "=p.get('" (name param) "')||'';")))
+                    "@get('" grid-url "'+(location.search||'?page=1'));"
+                    popstate-extra)}]
+        body))
+
+(defn sort-header
+  "A <th> whose label re-sorts by `sort-key`, toggling asc/desc with a caret.
+   The click reads the live $gsort/$gdir (correct across morphs); the href is a
+   full-page fallback."
+  [base-url params sort-key label & [filters]]
+  (let [active?  (= (:sort params) sort-key)
+        next-dir (if (and active? (= (:dir params) "asc")) "desc" "asc")
+        caret    (cond (not active?) "" (= (:dir params) "desc") " ▾" :else " ▴")]
+    [:th [:a.grid-sort-link
+          {:href (str base-url (query-string (assoc params :sort sort-key :dir next-dir :page 1)
+                                             filters))
+           "data-indicator:fetching" true
+           "data-on:click"
+           (fetch-js base-url
+                     (str "$gdir=($gsort==='" sort-key "'&&$gdir==='asc')?'desc':'asc';"
+                          "$gsort='" sort-key "';$gpage=1;")
+                     filters)}
+          label [:span.grid-sort-caret caret]]]))
+
+(defn filter-form
+  "q-filter box (bound to $gq) fetching the grid fragment from the view-state
+   signals; plain GET to `base-url` is the fallback. `filters` is a vector of
+   {:param :signal :label :options} — each renders a <select> whose change
+   re-fetches."
+  [base-url {:keys [q] :as params} & [{:keys [placeholder filters]}]]
+  [:form.grid-filter-form
+   {:method "get" :action base-url
+    "data-indicator:fetching" true
+    "data-on:submit" (fetch-js base-url "$gpage=1;" filters)}
+   [:input.grid-filter-q
+    {:type "search" :name "q" :id "grid-q" :data-bind "gq"
+     :placeholder (or placeholder "Search…") :value (or q "")}]
+   (for [{:keys [param signal label options]} filters]
+     [:label.grid-filter-field
+      label
+      (into [:select.grid-filter-select
+             {:name (name param) :data-bind signal
+              ;; set the signal explicitly (don't depend on data-bind's
+              ;; listener ordering) then refetch from page 1.
+              "data-on:change" (str "$" signal "=evt.target.value; "
+                                    (fetch-js base-url "$gpage=1;" filters))}]
+            (for [[v txt] options]
+              [:option (cond-> {:value v}
+                         (= (str v) (str (get params param))) (assoc :selected true))
+               txt]))])
+   [:button.grid-filter-btn {:type "submit"} "Filter"]])
+
+(defn pagination
+  "Count + prev/next fetching the grid fragment via a live-$gpage delta.
+   `total` and `page-size` count TOP-LEVEL issues (FR-024b), so the row count
+   per page varies; `unit` names the row noun."
+  [base-url {:keys [page] :as params} total {:keys [unit page-size filters]}]
+  (let [page  (max 1 (or page 1))
+        pages (max 1 (long (Math/ceil (/ total (double page-size)))))
+        unit  (or unit "issue")
+        nav-a (fn [target-page mutation label]
+                [:a {:href (str base-url (query-string (assoc params :page target-page) filters))
+                     "data-indicator:fetching" true
+                     "data-on:click" (fetch-js base-url mutation filters)}
+                 label])]
+    [:p.grid-pagination
+     (format "%d %s%s — page %d of %d " total unit (if (= 1 total) "" "s") page pages)
+     (when (> page 1)     (nav-a (dec page) "$gpage=Math.max(1,($gpage||1)-1);" "‹ prev"))
+     " "
+     (when (< page pages) (nav-a (inc page) "$gpage=($gpage||1)+1;" "next ›"))]))
+
+;; ---------------------------------------------------------------------------
+;; Table assembly
+;; ---------------------------------------------------------------------------
+
+(defn- col-header [{:keys [header sort-key]} params sort-header-fn]
+  (if sort-key
+    (sort-header-fn sort-key header params)
+    [:th header]))
+
+(defn- read-cell [col row]
+  [:td (when-let [cls (:td-class col)] {:class cls})
+   ((:render col) row)])
+
+(defn render-grid
+  "The #<grid-id> morph target: optional toolbar + pagination, then the table.
+   The same function renders the full page and the fragment (shared-renderer
+   invariant, Principle V).
+
+   opts: :grid-id :columns :rows :params :query
+         :sort-header (fn [sort-key header params] → [:th …])
+         :toolbar :pagination  (pre-rendered hiccup, optional)
+         :row-attrs (fn [row] → attr map)  ; per-row attrs (depth class, selection)
+         :empty-state  (hiccup, replaces the default empty-table row)"
+  [{:keys [grid-id columns rows params query sort-header toolbar pagination
+           row-attrs empty-state]}]
+  (let [sh (or sort-header (fn [_ header _] [:th header]))
+        ra (or row-attrs (constantly nil))]
+    [:div {:id grid-id :class "monocle-grid" :data-query (or query "?page=1")}
+     toolbar
+     pagination
+     [:table
+      [:thead [:tr (for [col columns] (col-header col params sh))]]
+      [:tbody
+       (if (empty? rows)
+         [:tr [:td.grid-empty {:colspan (count columns)}
+               (or empty-state "No issues match the current filter.")]]
+         (for [row rows]
+           [:tr (ra row)
+            (for [col columns] (read-cell col row))]))]]]))

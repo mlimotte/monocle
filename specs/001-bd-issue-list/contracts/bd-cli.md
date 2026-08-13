@@ -97,10 +97,10 @@ other.
 bd comments <id> --json
 ```
 
-Returned `[]` for every issue sampled. **The populated shape is unverified** — see
-research.md O1. Implement against the empty-array contract, render nothing when empty,
-and confirm field names against the first real response via an integration test that
-creates a comment in a scratch workspace.
+Returned `[]` for every issue sampled in `../thread`. **Populated shape verified
+2026-08-13** (bd 1.0.3, comment created in a scratch workspace — research.md O1
+resolved): an array of objects carrying `id` (UUID), `issue_id`, `author`, `text`,
+and `created_at` (ISO instant).
 
 ### 4. Version (diagnostic only)
 

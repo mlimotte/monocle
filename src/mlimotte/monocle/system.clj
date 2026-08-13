@@ -12,7 +12,9 @@
    callers."
   (:require [cheshire.core :as json]
             [cheshire.generate :as json-gen]
+            [clojure.string :as string]
             [integrant.core :as ig]
+            [mlimotte.monocle.beads.client :as beads.client]
             [mlimotte.monocle.config :as config]
             [mlimotte.monocle.server]
             [mlimotte.monocle.web.kvstore :as kvstore]
@@ -49,12 +51,34 @@
   ;; — no caller change. See docs/ui-conventions.md §State ownership.
   (kvstore/atom-store))
 
+(defmethod ig/init-key :beads/client [_ client]
+  ;; Log bd --version once so version drift is diagnosable (research.md O2).
+  (let [v (beads.client/version client)]
+    (log/log! {:level (if (:ok? v) :info :warn)
+               :data  (merge {:msg "bd version"}
+                             (if (:ok? v)
+                               {:version (string/trim (:out v))}
+                               (select-keys v [:kind :stderr])))}))
+  client)
+
+(defmethod ig/init-key :workspace/registry [_ registry]
+  registry)
+
 (def load-config
   "The component graph. Add a component here and give it an `init-key` above;
    `dev/user.clj` preps integrant.repl from this var, so `(reset)` picks up
    changes without a JVM restart."
-  {:ui/state-store {}
+  {:ui/state-store     {}
 
-   :http/server    {:port           config/SERVER_PORT
-                    :beads-dir      config/BEADS_DIR
-                    :ui/state-store (ig/ref :ui/state-store)}})
+   :beads/client       {:bd-bin     config/BD_BIN
+                        :timeout-ms config/BD_TIMEOUT_MS}
+
+   :workspace/registry {:file              config/WORKSPACES_FILE
+                        :default-workspace config/DEFAULT_WORKSPACE}
+
+   :http/server        {:port               config/SERVER_PORT
+                        :ip                 config/SERVER_IP
+                        :page-size          config/PAGE_SIZE
+                        :beads/client       (ig/ref :beads/client)
+                        :workspace/registry (ig/ref :workspace/registry)
+                        :ui/state-store     (ig/ref :ui/state-store)}})

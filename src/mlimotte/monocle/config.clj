@@ -30,7 +30,35 @@
 (def SERVER_PORT
   (or (some-> (cget :monocle-server-port) str Integer/parseInt) 7410))
 
+(def SERVER_IP
+  "Bind address. 127.0.0.1 by default — Monocle serves only the local machine
+   with no auth (FR-027); never default to 0.0.0.0."
+  (or (cget :monocle-server-ip) "127.0.0.1"))
+
 (def BEADS_DIR
   "The .beads directory Monocle reads issues from. Defaults to this repo's own."
   (or (cget :monocle-beads-dir)
       (str (System/getProperty "user.dir") "/.beads")))
+
+(def BD_BIN
+  "The `bd` executable to invoke."
+  (or (cget :monocle-bd-bin) "bd"))
+
+(def BD_TIMEOUT_MS
+  "Hard timeout for every `bd` invocation (FR-005a) — a hang detector, not a
+   performance budget (measured worst case is ~0.55s)."
+  (or (some-> (cget :monocle-bd-timeout-ms) str Integer/parseInt) 10000))
+
+(def WORKSPACES_FILE
+  "The user-owned workspace registry JSON (FR-013). Not issue data."
+  (or (cget :monocle-workspaces-file) "local/monocle.json"))
+
+(def PAGE_SIZE
+  "Issues per page, counting TOP-LEVEL issues, not rows (FR-024b) — a page is
+   N top-level issues plus all their descendants."
+  (or (some-> (cget :monocle-page-size) str Integer/parseInt) 40))
+
+(def DEFAULT_WORKSPACE
+  "The directory the server was launched from — the default workspace when no
+   selection has been made (FR-011)."
+  (or (cget :monocle-default-workspace) (System/getProperty "user.dir")))
