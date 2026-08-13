@@ -143,3 +143,58 @@ the server.
   interaction, every server-side outcome — success, conflict, error — must clear it.
 - **Map literals with runtime-equal keys throw** `Duplicate key`: never build
   `{value1 :attr1 value2 :attr2}` from form values.
+
+## 9. Master-detail: a list and a panel side by side
+
+Added for feature 001 (the issue list + detail panel). §3 covers a page with **one**
+morph target; this covers two that must stay in sync without either re-rendering the
+other.
+
+**The shape.** Three elements, one of which never morphs:
+
+| Element | Owns | Fetched from |
+|---|---|---|
+| shell (never a morph target) | every view-state signal, the top nav | full page load only |
+| `#issue-grid` | the list | `GET /grid?…` |
+| `#issue-panel` | the open record | `GET /panel?issue=…` |
+
+Both fragment endpoints return the **same function's** output that the full page
+embeds — the §3 shared-renderer invariant applies to each target independently.
+
+**Activating a row fetches only the panel.** It MUST NOT re-render the list. Two
+reasons: a list re-render costs a second data round-trip for a click that changed
+nothing in the list, and morphing the list risks moving the user's scroll position
+under them.
+
+**Selection marking is a `data-class` mirror, not a signal per row.** One signal holds
+the open record's id; each row carries an expression comparing itself to it:
+
+```clojure
+[:tr {"data-class:selected" (str "$gissue===" (cheshire/generate-string id))}]
+```
+
+That is **one attribute per row and zero signals per row** — §2's rule bounds the
+signal count, not the attribute count, because only signals serialize into every
+request's query string. The id goes through `cheshire/generate-string` because the
+expression is JavaScript (§5); raw interpolation of a stored value here is the exact
+XSS §5 exists to prevent.
+
+**The address carries both.** List state *and* the open record live in the query
+string, so a reload or a shared link restores the whole view. This is §3's URL-sync
+rule extended: the server stamps its canonical query string on the list target's
+`data-query`, and the glue mirrors it — one `pushState` item, not two.
+
+**Dismissing the panel is a state change, not a hide.** Clear the signal, morph the
+panel to its empty state, and drop the record from the address. A CSS-only hide leaves
+a stale record in the URL and in the DOM.
+
+**Gotchas specific to this pattern:**
+
+- **Switching the parent context (workspace, project, tenant) MUST clear the open
+  record.** A panel showing a record from the previous context is a silent lie, and its
+  id may not even exist in the new one.
+- **The two targets can disagree.** If a filter removes the row whose record is open,
+  decide deliberately: keep the panel (the record is still real) or clear it. Either is
+  defensible; silently leaving a selected-row marker with no visible row is not.
+- **A not-found record renders *in the panel*, not as an HTTP error.** The list must
+  stay usable — same rule as §4's error handling.

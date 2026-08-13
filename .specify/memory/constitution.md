@@ -1,6 +1,15 @@
 <!--
 Sync Impact Report
 ==================
+Version change: 1.0.0 → 1.1.0 (2026-08-13)
+Principle IV Consequence 2 gains a bounded exception for in-flight edits
+(click-to-edit pending/baseline/dirty signals), and Consequence 3 is
+clarified to match. MINOR: materially expanded guidance, no principle
+removed or redefined. Rationale and cost in docs/decisions.md.
+Templates: plan-template.md Constitution Check row IV still applies as
+written ("no signal count that grows with the data") — the exception is
+read from the constitution when a plan invokes it. No template change.
+
 Version change: (none) → 1.0.0
 Ratification: initial constitution for Monocle. Derived from the Thread
 constitution v1.4.0, with the Datomic/LLM-agent/Google-Sheets principles
@@ -110,8 +119,19 @@ MUST:
 2. **A client-side store whose size grows with the data is a bug.** One signal (or
    hidden field) per row overflows the URL: every signal is serialized into every
    `@get` (HTTP 414 in practice). Model it as server state keyed by one envelope id.
+
+   **Bounded exception — in-flight edits.** A signal set may scale with the user's
+   *unsaved edits*, because that quantity is bounded by human effort rather than by
+   the data. The click-to-edit pattern qualifies: cells render read-only, and only a
+   cell the user has actually opened seeds its pending/baseline/dirty signals, which
+   are cleared on save. What is prohibited is seeding signals for cells the user never
+   touched — a per-row or per-cell seed on render is the bug this clause names,
+   whether or not the values are editable. Any such exception MUST state its bound;
+   at roughly 250 bytes of query string per edited cell, a few dozen concurrent
+   unsaved edits is safe and a few hundred is not.
 3. **Client state is momentary** — overwritten by the next event, never a cache the
-   server reads between requests.
+   server reads between requests. An unsaved edit is the one thing the client may hold
+   across events; it is still not a cache the server reads between requests.
 4. **Only the server names signals.** Every expression referencing a signal is
    generated server-side with the name inlined; JS glue MUST NOT reconstruct one.
 
@@ -244,4 +264,4 @@ push), **this constitution wins** and the drift should be reported.
   gotchas), `docs/decisions.md` (history), namespace docstrings (what code does). This
   file states the invariants; those state the practice.
 
-**Version**: 1.0.0 | **Ratified**: 2026-08-13 | **Last Amended**: 2026-08-13
+**Version**: 1.1.0 | **Ratified**: 2026-08-13 | **Last Amended**: 2026-08-13

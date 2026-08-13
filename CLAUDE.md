@@ -167,6 +167,7 @@ What's in it, so you know when you need it:
 | 6 | **The JS glue budget** — one file, every item enumerated and justified |
 | 7 | **Styling** — tokens only, no literals in `app.css`, no inline `style=""` |
 | 8 | **Gotchas** — v1.0 colon syntax fails silently, checkbox `checked` morphs by attribute, route-shape changes need `(reset)`, … |
+| 9 | **Master-detail** — two sibling morph targets (list + panel), selection as a `data-class` mirror of one signal, panel-only fetch on row activation, address carries both |
 
 If an interaction doesn't classify onto those, extend the document first — that's a
 design decision, not an implementation detail.
