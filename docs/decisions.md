@@ -48,3 +48,29 @@ violated in practice, that's the signal to revisit — the mechanism is cheap to
 user-global settings already run them (guarded by `hook-interactive-only`), and Claude
 Code unions hooks across scopes, so a project copy only doubles the ~12.8k-token prime.
 `bd init` re-adds them on each run; they get deleted again.
+
+---
+
+## 2026-08-13 — Constitution ratified (v1.0.0); speckit scaffolded
+
+**Decided.** `.specify/memory/constitution.md` is the binding statement of Monocle's
+architectural invariants, ratified at v1.0.0. Eight principles: Beads is the only
+source of truth (no database); one composition root + one config; the server-driven-UI
+decision ladder; state ownership; fragment/morph/transport rules; generated Datastar
+expressions are JavaScript; design tokens only; decisions are recorded. The speckit
+scaffold (`.specify/templates`, `.specify/scripts`) was copied from `thread`, and
+`plan-template.md`'s Constitution Check was replaced with concrete per-principle gates
+plus Monocle's real source layout in place of the generic Option 1/2/3 tree.
+
+**Why.** Derived from `thread`'s constitution v1.4.0 so the two projects share one set
+of habits. Thread's Datomic principles (pull patterns, schema governance), its LLM
+agent/prompt pattern, its Google Sheets rule, and its portal-visual-independence
+principle were **dropped** — Monocle has none of those. The UI and state-ownership
+material was kept and expanded from `docs/ui-conventions.md`, since that is the part
+that actually governs day-to-day work here.
+
+**Cost.** Two documents now cover UI rules: the constitution states the invariants,
+`docs/ui-conventions.md` states the practice and the gotchas. They can drift; the
+constitution defers to the conventions doc for detail, and amendments must touch both.
+Banning any cache of issue data (Principle I.2) means every view pays a `bd`
+round-trip — if that becomes a latency problem, it is an amendment, not a quiet fix.

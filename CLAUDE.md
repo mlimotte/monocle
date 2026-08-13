@@ -130,7 +130,7 @@ refs (`#'views/home-page`), but changing a route's shape/options needs `(reset)`
 |---|---|---|
 | `docs/ui-conventions.md` | **maintained** | The UI decision ladder, Datastar patterns, JS budget, CSS rules |
 | `docs/decisions.md` | **maintained**, append-only | Why something is the way it is; what was tried and rejected |
-| `.specify/memory/constitution.md` | (once written) | Binding architectural principles |
+| `.specify/memory/constitution.md` | **maintained** | Binding architectural principles; the Constitution Check gates in `.specify/templates/plan-template.md` |
 | namespace docstrings | **maintained** | What a namespace does — the authoritative answer |
 
 - **Prefer namespace docstrings over new prose files.** They rot visibly, inside the
