@@ -190,23 +190,28 @@
    {:method "get" :action base-url
     "data-indicator:fetching" ""
     "data-on:submit" (fetch-js base-url "$gpage=1;" filters)}
-   [:input.grid-filter-q
-    {:type "search" :name "q" :id "grid-q" :data-bind "gq"
-     :placeholder (or placeholder "Search…") :value (or q "")}]
-   (for [{:keys [param signal label options]} selects]
-     [:label.grid-filter-field
-      label
-      (into [:select.grid-filter-select
-             {:name (name param) :data-bind signal
-              ;; set the signal explicitly (don't depend on data-bind's
-              ;; listener ordering) then refetch from page 1.
-              "data-on:change" (str "$" signal "=evt.target.value; "
-                                    (fetch-js base-url "$gpage=1;" filters))}]
-            (for [[v txt] options]
-              [:option (cond-> {:value v}
-                         (= (str v) (str (get params param))) (assoc :selected true))
-               txt]))])
-   [:button.grid-filter-btn {:type "submit"} "Filter"]])
+   ;; row 1: search + a small explicit-submit button beside it
+   [:div.filter-search-row
+    [:input.grid-filter-q
+     {:type "search" :name "q" :id "grid-q" :data-bind "gq"
+      :placeholder (or placeholder "Search…") :value (or q "")}]
+    [:button.grid-filter-btn {:type "submit"} "Filter"]]
+   ;; row 2: the dropdown refinements, below the search box
+   (when (seq selects)
+     [:div.filter-selects
+      (for [{:keys [param signal label options]} selects]
+        [:label.grid-filter-field
+         label
+         (into [:select.grid-filter-select
+                {:name (name param) :data-bind signal
+                 ;; set the signal explicitly (don't depend on data-bind's
+                 ;; listener ordering) then refetch from page 1.
+                 "data-on:change" (str "$" signal "=evt.target.value; "
+                                       (fetch-js base-url "$gpage=1;" filters))}]
+               (for [[v txt] options]
+                 [:option (cond-> {:value v}
+                            (= (str v) (str (get params param))) (assoc :selected true))
+                  txt]))])])])
 
 (defn pagination
   "Count + prev/next fetching the grid fragment via a live-$gpage delta.

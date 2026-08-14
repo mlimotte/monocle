@@ -30,9 +30,21 @@
 
   /* layout — full width: the main column is uncapped by design */
   --mc-main-max-w: none;
-  --mc-main-pad-x: 2rem;
+  --mc-main-pad-x: 1rem;
+  --mc-main-pad-y: 0.5rem;
   --mc-pop-z: 20;
-  --mc-add-pop-w: 28rem;
+  --mc-dialog-w: 30rem;
+  --mc-shadow: 0 4px 16px rgba(27, 31, 42, 0.18);
+
+  /* density — compact controls and table cells */
+  --mc-control-pad-y: 0.3rem;
+  --mc-control-pad-x: 0.5rem;
+  --mc-cell-pad-y: 0.3rem;
+  --mc-cell-pad-x: 0.6rem;
+  --mc-q-w: 22rem;
+
+  /* selects: custom caret replacing the default arrow (color = muted-fg) */
+  --mc-select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23667' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
   --mc-font-size-sm: 0.85rem;
   --mc-font-size-xs: 0.75rem;
 
@@ -48,7 +60,7 @@
   --mc-panel-w: 34rem;
   --mc-panel-min-w: 20rem;
   --mc-panel-border: var(--mc-line);
-  --mc-panel-gap: 1rem;
+  --mc-panel-gap: 0.75rem;
   --mc-panel-max-h: calc(100vh - 2rem);
 
   /* tree depth — indentation is depth × step (depths 0–2 observed) */

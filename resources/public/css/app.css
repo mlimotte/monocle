@@ -6,6 +6,39 @@
 .monocle-shell main {
   max-width: var(--mc-main-max-w);
   padding-inline: var(--mc-main-pad-x);
+  padding-block: var(--mc-main-pad-y); /* Pico's default main padding is airy */
+}
+
+/* ── controls (shared) — compact, consistent chrome ───────────────────────── */
+/* select#ws-select needs the id-qualified selector to outrank Pico's
+   element+attribute rules; keep the two lists in step. */
+select#ws-select,
+select.grid-filter-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: var(--mc-select-caret);
+  background-repeat: no-repeat;
+  background-position: right var(--mc-gap-sm) center;
+  background-size: 0.6rem;
+  background-color: var(--mc-bg);
+  border: var(--mc-hairline) solid var(--mc-line);
+  border-radius: var(--mc-radius);
+  padding: var(--mc-control-pad-y) calc(var(--mc-gap-sm) + 1rem)
+           var(--mc-control-pad-y) var(--mc-control-pad-x);
+  font-size: var(--mc-font-size-sm);
+  line-height: 1.4;
+  margin-bottom: 0;
+  width: auto;
+}
+
+input.grid-filter-q,
+.add-ws-form input {
+  padding: var(--mc-control-pad-y) var(--mc-control-pad-x);
+  font-size: var(--mc-font-size-sm);
+  border: var(--mc-hairline) solid var(--mc-line);
+  border-radius: var(--mc-radius);
+  margin-bottom: 0;
+  height: auto;
 }
 
 .monocle-shell .muted {
@@ -24,7 +57,7 @@
   padding: var(--mc-gap-xs) var(--mc-gap-sm);
   border-bottom: var(--mc-hairline) solid var(--mc-line);
   border-radius: var(--mc-radius);
-  margin-bottom: var(--mc-gap-md);
+  margin-bottom: var(--mc-gap-sm);
 }
 
 .nav-brand {
@@ -60,52 +93,56 @@
   font-size: var(--mc-font-size-sm);
 }
 
-.nav-add {
-  position: relative;
-  font-size: var(--mc-font-size-sm);
-  margin-bottom: 0;
-  border: none;
-  padding: 0;
-}
-
-.nav-add summary {
-  color: var(--mc-muted-fg);
-  cursor: pointer;
-  padding: var(--mc-gap-xs) var(--mc-gap-sm);
-}
-
-.nav-add-pop {
-  position: absolute;
-  right: 0;
-  top: calc(100% + var(--mc-gap-xs));
-  min-width: var(--mc-add-pop-w);
-  background: var(--mc-bg);
+/* the add-workspace dialog, opened from the selector's "+ Add…" option */
+.add-ws-dialog {
+  width: var(--mc-dialog-w);
+  max-width: 90vw;
   border: var(--mc-hairline) solid var(--mc-line);
   border-radius: var(--mc-radius);
-  padding: var(--mc-gap-sm);
+  box-shadow: var(--mc-shadow);
+  padding: var(--mc-gap-md);
   z-index: var(--mc-pop-z);
 }
 
-.nav-add-form {
+.add-ws-dialog::backdrop {
+  background: rgb(0 0 0 / 0.25);
+}
+
+.add-ws-form {
+  margin-bottom: 0;
+}
+
+.add-ws-form h4 {
+  margin-bottom: var(--mc-gap-sm);
+}
+
+.add-ws-form input {
+  width: 100%;
+}
+
+.dialog-actions {
   display: flex;
-  align-items: center;
+  justify-content: end;
   gap: var(--mc-gap-sm);
-  margin-bottom: 0;
-  flex-wrap: wrap;
+  margin-top: var(--mc-gap-md);
 }
 
-.nav-add-form input,
-.nav-add-form button {
-  margin-bottom: 0;
+.dialog-actions button {
   width: auto;
+  margin-bottom: 0;
+  padding: var(--mc-control-pad-y) var(--mc-gap-md);
+  font-size: var(--mc-font-size-sm);
 }
 
-.nav-add-form input {
-  flex: 1 1 auto;
+.dialog-actions .dialog-cancel {
+  background: transparent;
+  color: var(--mc-muted-fg);
+  border: var(--mc-hairline) solid var(--mc-line);
 }
 
 .nav-error {
   color: var(--mc-status-error-fg);
+  font-size: var(--mc-font-size-sm);
 }
 
 /* ── grid ─────────────────────────────────────────────────────────────────── */
@@ -113,6 +150,13 @@
    class hooks below (research.md D7). */
 .monocle-grid table {
   font-size: var(--mc-font-size-sm);
+  margin-bottom: var(--mc-gap-sm);
+}
+
+/* dense cells — Pico's defaults are airy */
+.monocle-grid th,
+.monocle-grid td {
+  padding: var(--mc-cell-pad-y) var(--mc-cell-pad-x);
 }
 
 .monocle-grid .grid-empty {
@@ -128,27 +172,46 @@
   opacity: var(--mc-sort-caret-opacity);
 }
 
+/* Two rows: search + button, then the dropdown refinements below (the
+   conventional stacked-toolbar order — search first, refinements second). */
 .grid-filter-form {
   display: flex;
-  flex-wrap: wrap; /* six controls at narrow widths must wrap, never overflow */
+  flex-direction: column;
   gap: var(--mc-gap-sm);
-  align-items: end;
+  margin-bottom: 0;
+}
+
+.filter-search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-gap-sm);
 }
 
 .grid-filter-q {
-  flex: 1 1 var(--mc-filter-q-min-w);
+  flex: 0 1 var(--mc-q-w);
   min-width: var(--mc-filter-q-min-w);
+}
+
+.filter-selects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mc-gap-sm) var(--mc-gap-md);
+  align-items: end;
 }
 
 .grid-filter-field {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  font-size: var(--mc-font-size-sm);
+  gap: 0.15rem;
+  font-size: var(--mc-font-size-xs);
+  color: var(--mc-muted-fg);
+  margin-bottom: 0;
 }
 
 .grid-filter-select {
   min-width: var(--mc-filter-select-min-w);
+  color: var(--mc-fg);
 }
 
 /* Compact, low-key: the selects auto-apply on change and Enter submits the
@@ -158,39 +221,47 @@
 button.grid-filter-btn {
   flex: 0 0 auto;
   width: auto;
-  align-self: end;
   margin-bottom: 0;
-  padding: var(--mc-gap-xs) var(--mc-gap-md);
+  padding: var(--mc-control-pad-y) var(--mc-gap-md);
   font-size: var(--mc-font-size-sm);
   background: transparent;
   color: var(--mc-link-fg);
   border: var(--mc-hairline) solid var(--mc-line);
 }
 
-.grid-filter-form input,
-.grid-filter-form select {
-  margin-bottom: 0;
-}
-
 .grid-toolbar {
-  margin-bottom: var(--mc-gap-sm);
-  margin-top: var(--mc-gap-sm);
+  margin-block: var(--mc-gap-xs) var(--mc-gap-sm);
 }
 
 .active-filters {
   font-size: var(--mc-font-size-sm);
-  margin-bottom: var(--mc-gap-sm);
+  margin-bottom: var(--mc-gap-xs);
+}
+
+.grid-pagination {
+  font-size: var(--mc-font-size-sm);
+  color: var(--mc-muted-fg);
+  margin-bottom: var(--mc-gap-xs);
 }
 
 /* ── tree depth ───────────────────────────────────────────────────────────── */
-/* Indentation is depth × the indent-step token, applied to the title cell.
-   Depths 0–2 are the observed range; rules run to 5 for headroom — a deeper
-   row renders at depth-5's indent rather than unindented. */
-.monocle-grid tr.depth-1 .cell-title { padding-left: calc(1 * var(--mc-tree-indent-step)); }
-.monocle-grid tr.depth-2 .cell-title { padding-left: calc(2 * var(--mc-tree-indent-step)); }
-.monocle-grid tr.depth-3 .cell-title { padding-left: calc(3 * var(--mc-tree-indent-step)); }
-.monocle-grid tr.depth-4 .cell-title { padding-left: calc(4 * var(--mc-tree-indent-step)); }
-.monocle-grid tr.depth-5 .cell-title { padding-left: calc(5 * var(--mc-tree-indent-step)); }
+/* Indentation is the base cell padding PLUS depth × the indent-step token
+   (replacing the base padding instead of adding to it shrank the visible
+   level-1 indent to step − pad ≈ nothing). Depths 0–2 are the observed range;
+   rules run to 5 for headroom — a deeper row renders at depth-5's indent
+   rather than unindented. */
+.monocle-grid tr.depth-1 .cell-title { padding-left: calc(var(--mc-cell-pad-x) + 1 * var(--mc-tree-indent-step)); }
+.monocle-grid tr.depth-2 .cell-title { padding-left: calc(var(--mc-cell-pad-x) + 2 * var(--mc-tree-indent-step)); }
+.monocle-grid tr.depth-3 .cell-title { padding-left: calc(var(--mc-cell-pad-x) + 3 * var(--mc-tree-indent-step)); }
+.monocle-grid tr.depth-4 .cell-title { padding-left: calc(var(--mc-cell-pad-x) + 4 * var(--mc-tree-indent-step)); }
+.monocle-grid tr.depth-5 .cell-title { padding-left: calc(var(--mc-cell-pad-x) + 5 * var(--mc-tree-indent-step)); }
+
+/* a child marker in front of every nested title, so hierarchy reads even
+   where ragged title edges make pure indentation ambiguous */
+.monocle-grid tr.grid-row:not(.depth-0) .cell-title::before {
+  content: "↳ ";
+  color: var(--mc-muted-fg);
+}
 
 /* ── label pills ──────────────────────────────────────────────────────────── */
 .label-pills {
@@ -216,15 +287,20 @@ button.grid-filter-btn {
 }
 
 /* ── split layout: list + detail panel (ui-conventions.md §9) ─────────────── */
+/* nowrap: the panel stays on the RIGHT and the grid shrinks, scrolling its
+   table internally — with wrap, grid-basis + panel-basis exceeding the line
+   width silently dropped the panel BELOW the list. Only a genuinely narrow
+   viewport stacks them (media queries cannot read tokens; 56rem ≈ the point
+   where grid + panel-min no longer fit side by side). */
 .issue-split {
   display: flex;
+  flex-wrap: nowrap;
   gap: var(--mc-panel-gap);
   align-items: flex-start;
-  flex-wrap: wrap; /* narrow viewport: panel wraps below — never horizontal scroll */
 }
 
 .issue-split .monocle-grid {
-  flex: 1 1 60%;
+  flex: 1 1 0;
   min-width: 0;
   overflow-x: auto;
 }
@@ -246,6 +322,17 @@ button.grid-filter-btn {
    element stays in the DOM — it is the morph target. */
 .issue-panel.panel-empty {
   display: none;
+}
+
+/* stacking point: after the base .issue-panel rule so flex-basis wins */
+@media (max-width: 56rem) {
+  .issue-split {
+    flex-wrap: wrap;
+  }
+
+  .issue-panel {
+    flex-basis: 100%;
+  }
 }
 
 .issue-panel .panel-header {
@@ -325,6 +412,12 @@ button.grid-filter-btn {
 
 .monocle-grid tr.selected {
   background: var(--mc-selected-row-bg);
+}
+
+/* accent the selected row's leading edge — visible even when focus moves on
+   (an inset shadow because tr borders need border-collapse to render) */
+.monocle-grid tr.selected td:first-child {
+  box-shadow: inset var(--mc-focus-w) 0 0 var(--mc-link-fg);
 }
 
 .monocle-grid tr.context-row,

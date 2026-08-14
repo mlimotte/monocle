@@ -119,9 +119,12 @@
   "Datastar click expression opening `id` in the detail panel: set the single
    $gissue signal, fetch ONLY the panel (D2 — the list is not re-rendered).
    The id enters the JS context via cheshire (Principle VI). Modified clicks
-   fall through to the row's real link (FR-038)."
+   fall through to the row's real link (FR-038). el.focus() moves focus onto
+   the row itself, so a click on the title LINK marks the row the same way a
+   click on any other cell does (the link would otherwise keep focus)."
   [id]
   (str "if(!(evt.ctrlKey||evt.metaKey||evt.shiftKey)){evt.preventDefault();"
+       "el.focus();"
        "$gissue=" (cheshire/generate-string id) ";"
        "@get('/panel'+" (grid/signal-query-js extra-filters) ")}"))
 
