@@ -56,13 +56,15 @@
       :else    (str "in " n u))))
 
 (defn date-cell
-  "The status-aware date cell (FR-002b/c): \"closed 3d ago\", with the absolute
-   timestamp on the element's title so it stays inspectable."
+  "The status-aware date cell (FR-002b/c): the event name stacked above the
+   relative time (\"created\" / \"2d ago\"), with the absolute timestamp on the
+   element's title so it stays inspectable."
   [now issue-row]
   (let [{:keys [event at]} (issue/date-cell issue-row)]
     (if at
       [:span.date-cell {:title (str at)}
-       (str (name event) " " (relative-time now at))]
+       [:span.date-event (name event)]
+       [:span.date-rel (relative-time now at)]]
       "—")))
 
 (defn label-pills
@@ -163,21 +165,23 @@
 (defn sort-header
   "A <th> whose label re-sorts by `sort-key`, toggling asc/desc with a caret.
    The click reads the live $gsort/$gdir (correct across morphs); the href is a
-   full-page fallback."
-  [base-url params sort-key label & [filters]]
+   full-page fallback. `th-attrs` (optional) lands on the <th> — width class,
+   tooltip legend, etc."
+  [base-url params sort-key label & [filters th-attrs]]
   (let [active?  (= (:sort params) sort-key)
         next-dir (if (and active? (= (:dir params) "asc")) "desc" "asc")
         caret    (cond (not active?) "" (= (:dir params) "desc") " ▾" :else " ▴")]
-    [:th [:a.grid-sort-link
-          {:href (str base-url (query-string (assoc params :sort sort-key :dir next-dir :page 1)
-                                             filters))
-           "data-indicator:fetching" ""
-           "data-on:click"
-           (fetch-js base-url
-                     (str "$gdir=($gsort==='" sort-key "'&&$gdir==='asc')?'desc':'asc';"
-                          "$gsort='" sort-key "';$gpage=1;")
-                     filters)}
-          label [:span.grid-sort-caret caret]]]))
+    [:th (or th-attrs {})
+     [:a.grid-sort-link
+      {:href (str base-url (query-string (assoc params :sort sort-key :dir next-dir :page 1)
+                                         filters))
+       "data-indicator:fetching" ""
+       "data-on:click"
+       (fetch-js base-url
+                 (str "$gdir=($gsort==='" sort-key "'&&$gdir==='asc')?'desc':'asc';"
+                      "$gsort='" sort-key "';$gpage=1;")
+                 filters)}
+      label [:span.grid-sort-caret caret]]]))
 
 (defn filter-form
   "q-filter box (bound to $gq) fetching the grid fragment from the view-state
@@ -196,22 +200,23 @@
      {:type "search" :name "q" :id "grid-q" :data-bind "gq"
       :placeholder (or placeholder "Search…") :value (or q "")}]
     [:button.grid-filter-btn {:type "submit"} "Filter"]]
-   ;; row 2: the dropdown refinements, below the search box
+   ;; row 2: the dropdown refinements, below the search box. No caption — the
+   ;; dimension name lives in each select's empty-value option ("Status: …"),
+   ;; so the row stays one line tall. `:title` (optional) explains semantics
+   ;; on hover.
    (when (seq selects)
      [:div.filter-selects
-      (for [{:keys [param signal label options]} selects]
-        [:label.grid-filter-field
-         label
-         (into [:select.grid-filter-select
-                {:name (name param) :data-bind signal
-                 ;; set the signal explicitly (don't depend on data-bind's
-                 ;; listener ordering) then refetch from page 1.
-                 "data-on:change" (str "$" signal "=evt.target.value; "
-                                       (fetch-js base-url "$gpage=1;" filters))}]
-               (for [[v txt] options]
-                 [:option (cond-> {:value v}
-                            (= (str v) (str (get params param))) (assoc :selected true))
-                  txt]))])])])
+      (for [{:keys [param signal title options]} selects]
+        (into [:select.grid-filter-select
+               {:name (name param) :data-bind signal :title title
+                ;; set the signal explicitly (don't depend on data-bind's
+                ;; listener ordering) then refetch from page 1.
+                "data-on:change" (str "$" signal "=evt.target.value; "
+                                      (fetch-js base-url "$gpage=1;" filters))}]
+              (for [[v txt] options]
+                [:option (cond-> {:value v}
+                           (= (str v) (str (get params param))) (assoc :selected true))
+                 txt])))])])
 
 (defn pagination
   "Count + prev/next fetching the grid fragment via a live-$gpage delta.
@@ -236,10 +241,12 @@
 ;; Table assembly
 ;; ---------------------------------------------------------------------------
 
-(defn- col-header [{:keys [header sort-key]} params sort-header-fn]
+(defn- col-header
+  ;; sort-header-fn receives the whole column so it can use :th-attrs
+  [{:keys [header sort-key th-attrs] :as col} params sort-header-fn]
   (if sort-key
-    (sort-header-fn sort-key header params)
-    [:th header]))
+    (sort-header-fn col params)
+    [:th (or th-attrs {}) header]))
 
 (defn- read-cell [col row]
   [:td (when-let [cls (:td-class col)] {:class cls})
@@ -251,13 +258,13 @@
    invariant, Principle V).
 
    opts: :grid-id :columns :rows :params :query
-         :sort-header (fn [sort-key header params] → [:th …])
+         :sort-header (fn [col params] → [:th …])  ; col carries :sort-key :header :th-attrs
          :toolbar :pagination  (pre-rendered hiccup, optional)
          :row-attrs (fn [row] → attr map)  ; per-row attrs (depth class, selection)
          :empty-state  (hiccup, replaces the default empty-table row)"
   [{:keys [grid-id columns rows params query sort-header toolbar pagination
            row-attrs empty-state]}]
-  (let [sh (or sort-header (fn [_ header _] [:th header]))
+  (let [sh (or sort-header (fn [col _] [:th (or (:th-attrs col) {}) (:header col)]))
         ra (or row-attrs (constantly nil))]
     [:div {:id grid-id :class "monocle-grid" :data-query (or query "?page=1")}
      toolbar

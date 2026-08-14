@@ -133,20 +133,47 @@
    refetch the (now empty) panel — a state change, not a CSS hide."
   (str "$gissue='';@get('/panel'+" (grid/signal-query-js extra-filters) ")"))
 
+(def ^:private type-icons
+  "issue type → glyph, ordered for the legend. Unknown types fall back to •
+   (their name still shows on the icon's hover). Bold, saturated glyphs — ✨
+   washed out against white."
+  [["bug" "🐞"] ["feature" "🚀"] ["task" "📋"] ["epic" "🎯"]
+   ["chore" "🧹"] ["decision" "⚖️"]])
+
+(def ^:private type-icon-map (into {} type-icons))
+
+(def ^:private title-legend
+  (str "Type icons: "
+       (string/join " · " (map (fn [[t i]] (str i " " t)) type-icons))
+       " · • other"))
+
+(defn- type-icon
+  "The row's type as a leading glyph; the type name rides on hover."
+  [type]
+  [:span.type-icon {:title (or type "unknown")}
+   (get type-icon-map type "•")])
+
 (defn- issue-columns
-  "Column spec for the issue list. Defaults per the spec's Assumptions: id,
-   status, type, priority, title, assignee, labels, and the status-aware date.
-   The title is a REAL link to the full-page address (FR-038)."
+  "Column spec for the issue list: id (carries the tree indent), status,
+   priority, title — type icon + link + label pills inline — and the stacked
+   status-aware date. Type/assignee/labels lost their columns to give title
+   the width (they remain filters, and type shows as the icon). The title is
+   a REAL link to the full-page address (FR-038); the Title header's hover is
+   the icon legend."
   [now ws]
-  [{:key :id       :header "Id"       :sort-key "id"       :render :id :td-class "cell-id"}
-   {:key :status   :header "Status"   :sort-key "status"   :render :status}
-   {:key :type     :header "Type"     :sort-key "type"     :render :type}
+  [{:key :id       :header "Id / Status" :sort-key "id" :td-class "cell-id"
+    :render (fn [row]
+              (list [:span.id-line (:id row)]
+                    [:span.status-line (:status row)]))}
    {:key :priority :header "Pri"      :sort-key "priority" :render #(some->> (:priority %) (str "P"))}
    {:key :title    :header "Title"    :sort-key "title"    :td-class "cell-title"
-    :render (fn [row] [:a.row-link {:href (panel/issue-href ws (:id row))} (:title row)])}
-   {:key :assignee :header "Assignee" :sort-key "assignee" :render :assignee}
-   {:key :labels   :header "Labels"   :render #(grid/label-pills (:labels %))}
-   {:key :date     :header "Date"     :sort-key "date"     :render #(grid/date-cell now %)}])
+    :th-attrs {:class "th-title" :title title-legend}
+    :render (fn [row]
+              (list (type-icon (:type row))
+                    [:a.row-link {:href (panel/issue-href ws (:id row))} (:title row)]
+                    (grid/label-pills (:labels row))))}
+   {:key :date     :header "Date"     :sort-key "date"     :render #(grid/date-cell now %)
+    :td-class "cell-date"}])
 
 (defn- issue-row-attrs
   "Per-row attributes: depth class (FR-002d), context marking (FR-002f), the
@@ -206,29 +233,37 @@
 
 (def ^:private status-options
   ;; "" is bd's default set — NOT the same as status=open (it keeps
-  ;; in_progress/blocked/deferred too); the label says so (FR-024c).
-  [["" "not closed (default)"]
+  ;; in_progress/blocked/deferred too); the option text says so (FR-024c).
+  [["" "Status: not closed"]
    ["open" "open"] ["in_progress" "in_progress"] ["blocked" "blocked"]
    ["deferred" "deferred"] ["closed" "closed"] ["all" "all"]])
 
 (defn- toolbar
   "Filter form (search + selects, options derived from the workspace's own
    data) and, when filters are active, the visible active-filter line with the
-   MATCH count (FR-002f — context rows don't count) and a one-action clear."
+   MATCH count (FR-002f — context rows don't count) and a one-action clear.
+   Each select's empty option carries its dimension name, so the row needs no
+   captions and stays one line tall."
   [params all-issues match-count]
-  (let [opt     (fn [vs] (cons ["" "—"] (map #(vector % %) vs)))
-        selects [{:param :status :signal "gstatus" :label "Status"
+  (let [opt     (fn [label-txt vs] (cons ["" label-txt] (map #(vector % %) vs)))
+        selects [{:param :status :signal "gstatus"
+                  :title "bd's default set: everything except closed"
                   :options status-options}
-                 {:param :type :signal "gtype" :label "Type"
-                  :options (opt (sort (distinct (keep :type all-issues))))}
-                 {:param :priority :signal "gpriority" :label "Priority"
-                  :options (cons ["" "—"]
+                 {:param :type :signal "gtype"
+                  :options (opt "Type" (sort (distinct (keep :type all-issues))))}
+                 {:param :priority :signal "gpriority"
+                  :title "P0 is highest"
+                  :options (cons ["" "Priority"]
                                  (map #(vector (str %) (str "P" % (when (zero? %) " (highest)")))
                                       (range 5)))}
-                 {:param :assignee :signal "gassignee" :label "Assignee"
-                  :options (opt (sort (distinct (keep :assignee all-issues))))}
-                 {:param :label :signal "glabel" :label "Label (must have)"
-                  :options (opt (sort (distinct (mapcat :labels all-issues))))}]]
+                 {:param :assignee :signal "gassignee"
+                  :options (opt "Assignee" (sort (distinct (keep :assignee all-issues))))}
+                 {:param :label :signal "glabel"
+                  ;; FR-024c: bd --label is AND / must-have — said here and in
+                  ;; the active-filters line ("label(all)=")
+                  :title "must have the selected label (bd --label semantics)"
+                  :options (opt "Label"
+                                (sort (distinct (mapcat :labels all-issues))))}]]
     [:div.grid-toolbar
      (grid/filter-form "/" params {:placeholder "Filter title (case-insensitive)…"
                                    :filters extra-filters
@@ -282,7 +317,8 @@
               :rows        rows
               :params      params
               :query       (or query "?page=1")
-              :sort-header (fn [sk label p] (grid/sort-header base p sk label extra-filters))
+              :sort-header (fn [{:keys [sort-key header th-attrs]} p]
+                             (grid/sort-header base p sort-key header extra-filters th-attrs))
               :toolbar     (toolbar params parsed (query/count-matches roots))
               :pagination  (grid/pagination base params (count roots)
                                             {:unit      "top-level issue"

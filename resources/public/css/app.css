@@ -172,45 +172,33 @@ input.grid-filter-q,
   opacity: var(--mc-sort-caret-opacity);
 }
 
-/* Two rows: search + button, then the dropdown refinements below (the
-   conventional stacked-toolbar order — search first, refinements second). */
+/* One wrapping row: search + button + selects flow together — one line at
+   full width, two beside an open panel. display:contents flattens the two
+   structural divs into the parent flex container. */
 .grid-filter-form {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--mc-gap-sm);
   margin-bottom: 0;
 }
 
-.filter-search-row {
-  display: flex;
-  align-items: center;
-  gap: var(--mc-gap-sm);
+.filter-search-row,
+.filter-selects {
+  display: contents;
 }
 
 .grid-filter-q {
-  flex: 0 1 var(--mc-q-w);
+  flex: 1 1 var(--mc-q-w);
   min-width: var(--mc-filter-q-min-w);
-}
-
-.filter-selects {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mc-gap-sm) var(--mc-gap-md);
-  align-items: end;
-}
-
-.grid-filter-field {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  font-size: var(--mc-font-size-xs);
-  color: var(--mc-muted-fg);
-  margin-bottom: 0;
 }
 
 .grid-filter-select {
   min-width: var(--mc-filter-select-min-w);
+  /* a native select sizes itself to its WIDEST option (a long label value
+     would blow the row apart) — cap it; a clipped chosen value stays
+     readable via the select's title */
+  max-width: var(--mc-filter-select-max-w);
   color: var(--mc-fg);
 }
 
@@ -229,8 +217,14 @@ button.grid-filter-btn {
   border: var(--mc-hairline) solid var(--mc-line);
 }
 
+/* the filter cluster reads as ONE unit: a bordered panel on the surface tint.
+   No top margin — its top edge aligns with the detail panel's. */
 .grid-toolbar {
-  margin-block: var(--mc-gap-xs) var(--mc-gap-sm);
+  margin-block: 0 var(--mc-gap-sm);
+  background: var(--mc-surface-bg);
+  border: var(--mc-hairline) solid var(--mc-line);
+  border-radius: var(--mc-radius);
+  padding: var(--mc-gap-sm);
 }
 
 .active-filters {
@@ -245,20 +239,19 @@ button.grid-filter-btn {
 }
 
 /* ── tree depth ───────────────────────────────────────────────────────────── */
-/* Indentation is the base cell padding PLUS depth × the indent-step token
-   (replacing the base padding instead of adding to it shrank the visible
-   level-1 indent to step − pad ≈ nothing). Depths 0–2 are the observed range;
-   rules run to 5 for headroom — a deeper row renders at depth-5's indent
-   rather than unindented. */
-.monocle-grid tr.depth-1 .cell-title { padding-left: calc(var(--mc-cell-pad-x) + 1 * var(--mc-tree-indent-step)); }
-.monocle-grid tr.depth-2 .cell-title { padding-left: calc(var(--mc-cell-pad-x) + 2 * var(--mc-tree-indent-step)); }
-.monocle-grid tr.depth-3 .cell-title { padding-left: calc(var(--mc-cell-pad-x) + 3 * var(--mc-tree-indent-step)); }
-.monocle-grid tr.depth-4 .cell-title { padding-left: calc(var(--mc-cell-pad-x) + 4 * var(--mc-tree-indent-step)); }
-.monocle-grid tr.depth-5 .cell-title { padding-left: calc(var(--mc-cell-pad-x) + 5 * var(--mc-tree-indent-step)); }
+/* Indentation lives on the ID cell — the row's leading edge, where an indent
+   is most visible — as the base cell padding PLUS depth × the indent-step
+   token. Depths 0–2 are the observed range; rules run to 5 for headroom — a
+   deeper row renders at depth-5's indent rather than unindented. */
+.monocle-grid tr.depth-1 .cell-id { padding-left: calc(var(--mc-cell-pad-x) + 1 * var(--mc-tree-indent-step)); }
+.monocle-grid tr.depth-2 .cell-id { padding-left: calc(var(--mc-cell-pad-x) + 2 * var(--mc-tree-indent-step)); }
+.monocle-grid tr.depth-3 .cell-id { padding-left: calc(var(--mc-cell-pad-x) + 3 * var(--mc-tree-indent-step)); }
+.monocle-grid tr.depth-4 .cell-id { padding-left: calc(var(--mc-cell-pad-x) + 4 * var(--mc-tree-indent-step)); }
+.monocle-grid tr.depth-5 .cell-id { padding-left: calc(var(--mc-cell-pad-x) + 5 * var(--mc-tree-indent-step)); }
 
-/* a child marker in front of every nested title, so hierarchy reads even
-   where ragged title edges make pure indentation ambiguous */
-.monocle-grid tr.grid-row:not(.depth-0) .cell-title::before {
+/* a child marker in front of every nested id, so hierarchy reads even where
+   ragged edges make pure indentation ambiguous */
+.monocle-grid tr.grid-row:not(.depth-0) .cell-id::before {
   content: "↳ ";
   color: var(--mc-muted-fg);
 }
@@ -280,10 +273,48 @@ button.grid-filter-btn {
   overflow-wrap: anywhere;
 }
 
-/* ── date cell ────────────────────────────────────────────────────────────── */
-.monocle-grid .date-cell {
+/* ── date cell — event name stacked above the relative time ───────────────── */
+.monocle-grid .cell-date {
   white-space: nowrap;
+}
+
+.monocle-grid .date-cell {
   color: var(--mc-muted-fg);
+  line-height: 1.3;
+}
+
+.monocle-grid .date-event {
+  display: block;
+  font-size: var(--mc-font-size-xs);
+}
+
+.monocle-grid .cell-id {
+  white-space: nowrap;
+}
+
+/* the combined Id/Status cell: status stacked under the id */
+.monocle-grid .cell-id .status-line {
+  display: block;
+  font-size: var(--mc-font-size-xs);
+  color: var(--mc-muted-fg);
+}
+
+/* ── title cell: type icon + link + inline pills ──────────────────────────── */
+.monocle-grid th.th-title {
+  width: var(--mc-title-col-w);
+  cursor: help; /* the hover legend for the type icons */
+}
+
+.monocle-grid .type-icon {
+  margin-right: var(--mc-gap-sm);
+  font-size: var(--mc-type-icon-size);
+  line-height: 1;
+  cursor: default;
+}
+
+.monocle-grid .cell-title .label-pills {
+  margin-left: var(--mc-gap-sm);
+  vertical-align: middle;
 }
 
 /* ── split layout: list + detail panel (ui-conventions.md §9) ─────────────── */
@@ -446,12 +477,25 @@ button.grid-filter-btn {
 }
 
 /* ── busy indicator (FR-005b) ─────────────────────────────────────────────── */
-/* Hidden until a request has been in flight ~300ms (the transition-delay), so
-   a fast response never flashes it. Returning to idle is instant. */
+/* A fixed top-right toast: floats over the page instead of occupying a layout
+   line (an opacity-0 inline span still takes vertical space, which pushed the
+   content down below the nav). Hidden until a request has been in flight
+   ~300ms (the transition-delay), so a fast response never flashes it;
+   returning to idle is instant. */
 .busy-indicator {
+  position: fixed;
+  top: var(--mc-gap-sm);
+  right: var(--mc-gap-sm);
+  z-index: var(--mc-pop-z);
+  background: var(--mc-bg);
+  border: var(--mc-hairline) solid var(--mc-line);
+  border-radius: var(--mc-radius);
+  box-shadow: var(--mc-shadow);
+  padding: var(--mc-control-pad-y) var(--mc-gap-sm);
   color: var(--mc-busy-fg);
   font-size: var(--mc-font-size-sm);
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--mc-busy-fade);
   transition-delay: 0s;
 }

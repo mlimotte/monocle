@@ -42,6 +42,8 @@
   --mc-cell-pad-y: 0.3rem;
   --mc-cell-pad-x: 0.6rem;
   --mc-q-w: 22rem;
+  --mc-title-col-w: 58%;
+  --mc-type-icon-size: 1.05rem;
 
   /* selects: custom caret replacing the default arrow (color = muted-fg) */
   --mc-select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23667' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
@@ -80,5 +82,6 @@
   /* grid chrome */
   --mc-sort-caret-opacity: 0.55;
   --mc-filter-q-min-w: 16rem;
-  --mc-filter-select-min-w: 12rem;
+  --mc-filter-select-min-w: 4rem;
+  --mc-filter-select-max-w: 10rem;
 }

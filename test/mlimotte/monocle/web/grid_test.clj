@@ -13,20 +13,24 @@
 ;; ── status-aware date column (FR-002b/c) ────────────────────────────────────
 
 (deftest date-cell-names-its-event
-  (let [t   #(jt/instant %)
-        txt (fn [i] (render (grid/date-cell now i)))]
-    (is (string/includes? (txt {:closed-at (t "2026-08-10T12:00:00Z")}) "closed 3d ago"))
-    (is (string/includes? (txt {:started-at (t "2026-08-11T12:00:00Z")
-                                :created-at (t "2026-01-01T00:00:00Z")}) "started 2d ago"))
-    (is (string/includes? (txt {:created-at (t "2026-07-09T12:00:00Z")}) "created 5w ago"))
+  ;; the cell renders the event name stacked above the relative time
+  (let [t     #(jt/instant %)
+        txt   (fn [i] (render (grid/date-cell now i)))
+        names (fn [out event rel]
+                (and (string/includes? out (str ">" event "</span>"))
+                     (string/includes? out (str ">" rel "</span>"))))]
+    (is (names (txt {:closed-at (t "2026-08-10T12:00:00Z")}) "closed" "3d ago"))
+    (is (names (txt {:started-at (t "2026-08-11T12:00:00Z")
+                     :created-at (t "2026-01-01T00:00:00Z")}) "started" "2d ago"))
+    (is (names (txt {:created-at (t "2026-07-09T12:00:00Z")}) "created" "5w ago"))
     (testing "fallback chain labels what it actually shows (FR-002c)"
-      (is (string/includes? (txt {:status "closed" ; closed but no closed_at
-                                  :started-at (t "2026-08-10T12:00:00Z")
-                                  :created-at (t "2026-01-01T00:00:00Z")})
-                            "started 3d ago")))
+      (is (names (txt {:status "closed" ; closed but no closed_at
+                       :started-at (t "2026-08-10T12:00:00Z")
+                       :created-at (t "2026-01-01T00:00:00Z")})
+                 "started" "3d ago")))
     (testing "a future date never renders a negative age"
       (let [out (txt {:created-at (t "2026-08-16T12:00:00Z")})]
-        (is (string/includes? out "created in 3d"))
+        (is (names out "created" "in 3d"))
         (is (not (re-find #"in -|-\d+[a-z] ago" out)) "no \"in -3d\"")))
     (testing "the absolute timestamp stays inspectable on the title attribute"
       (is (string/includes? (txt {:closed-at (t "2026-08-10T12:00:00Z")})
