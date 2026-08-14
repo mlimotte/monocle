@@ -162,12 +162,15 @@
    the icon legend."
   [now ws]
   [{:key :id       :header "Id / Status" :sort-key "id" :td-class "cell-id"
+    ;; a combined column sorts by EITHER field — one link each in the header
+    :sort-links [["id" "Id"] ["status" "Status"]]
     :render (fn [row]
               (list [:span.id-line (:id row)]
                     [:span.status-line (:status row)]))}
    {:key :priority :header "Pri"      :sort-key "priority" :render #(some->> (:priority %) (str "P"))}
    {:key :title    :header "Title"    :sort-key "title"    :td-class "cell-title"
     :th-attrs {:class "th-title" :title title-legend}
+    :sort-links [["title" "Title"] ["type" "Type"]]
     :render (fn [row]
               (list (type-icon (:type row))
                     [:a.row-link {:href (panel/issue-href ws (:id row))} (:title row)]
@@ -265,13 +268,13 @@
                   :options (opt "Label"
                                 (sort (distinct (mapcat :labels all-issues))))}]]
     [:div.grid-toolbar
-     (grid/filter-form "/" params {:placeholder "Filter title (case-insensitive)…"
+     (grid/filter-form "/" params {:placeholder "Filter title or id…"
                                    :filters extra-filters
                                    :selects selects})
      (when (filters-active? params)
        [:p.active-filters
         [:span.muted "Active filters: "]
-        (->> [[:q "title~"] [:status "status="] [:type "type="]
+        (->> [[:q "title/id~"] [:status "status="] [:type "type="]
               [:priority "priority="] [:assignee "assignee="] [:label "label(all)="]]
              (keep (fn [[k label]] (when-let [v (get params k)] (str label v))))
              (string/join ", "))
@@ -317,8 +320,14 @@
               :rows        rows
               :params      params
               :query       (or query "?page=1")
-              :sort-header (fn [{:keys [sort-key header th-attrs]} p]
-                             (grid/sort-header base p sort-key header extra-filters th-attrs))
+              :sort-header (fn [{:keys [sort-key header th-attrs sort-links]} p]
+                             (if sort-links
+                               (into [:th (or th-attrs {})]
+                                     (interpose [:span.sort-sep " / "]
+                                                (map (fn [[sk label]]
+                                                       (grid/sort-link base p sk label extra-filters))
+                                                     sort-links)))
+                               (grid/sort-header base p sort-key header extra-filters th-attrs)))
               :toolbar     (toolbar params parsed (query/count-matches roots))
               :pagination  (grid/pagination base params (count roots)
                                             {:unit      "top-level issue"

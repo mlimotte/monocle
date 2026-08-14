@@ -172,6 +172,11 @@ input.grid-filter-q,
   opacity: var(--mc-sort-caret-opacity);
 }
 
+.monocle-grid .sort-sep {
+  color: var(--mc-muted-fg);
+  font-weight: normal;
+}
+
 /* One wrapping row: search + button + selects flow together — one line at
    full width, two beside an open panel. display:contents flattens the two
    structural divs into the parent flex container. */

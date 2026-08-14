@@ -162,26 +162,32 @@
                     popstate-extra)}]
         body))
 
-(defn sort-header
-  "A <th> whose label re-sorts by `sort-key`, toggling asc/desc with a caret.
-   The click reads the live $gsort/$gdir (correct across morphs); the href is a
-   full-page fallback. `th-attrs` (optional) lands on the <th> — width class,
-   tooltip legend, etc."
-  [base-url params sort-key label & [filters th-attrs]]
+(defn sort-link
+  "The <a> of a sort header, toggling asc/desc for `sort-key` with a caret —
+   composable, so one <th> can host several (a combined column sorts by either
+   of its fields). The click reads the live $gsort/$gdir (correct across
+   morphs); the href is a full-page fallback."
+  [base-url params sort-key label & [filters]]
   (let [active?  (= (:sort params) sort-key)
         next-dir (if (and active? (= (:dir params) "asc")) "desc" "asc")
         caret    (cond (not active?) "" (= (:dir params) "desc") " ▾" :else " ▴")]
-    [:th (or th-attrs {})
-     [:a.grid-sort-link
-      {:href (str base-url (query-string (assoc params :sort sort-key :dir next-dir :page 1)
-                                         filters))
-       "data-indicator:fetching" ""
-       "data-on:click"
-       (fetch-js base-url
-                 (str "$gdir=($gsort==='" sort-key "'&&$gdir==='asc')?'desc':'asc';"
-                      "$gsort='" sort-key "';$gpage=1;")
-                 filters)}
-      label [:span.grid-sort-caret caret]]]))
+    [:a.grid-sort-link
+     {:href (str base-url (query-string (assoc params :sort sort-key :dir next-dir :page 1)
+                                        filters))
+      "data-indicator:fetching" ""
+      "data-on:click"
+      (fetch-js base-url
+                (str "$gdir=($gsort==='" sort-key "'&&$gdir==='asc')?'desc':'asc';"
+                     "$gsort='" sort-key "';$gpage=1;")
+                filters)}
+     label [:span.grid-sort-caret caret]]))
+
+(defn sort-header
+  "A <th> holding one sort-link. `th-attrs` (optional) lands on the <th> —
+   width class, tooltip legend, etc."
+  [base-url params sort-key label & [filters th-attrs]]
+  [:th (or th-attrs {})
+   (sort-link base-url params sort-key label filters)])
 
 (defn filter-form
   "q-filter box (bound to $gq) fetching the grid fragment from the view-state

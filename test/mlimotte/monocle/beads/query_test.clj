@@ -1,5 +1,7 @@
 (ns mlimotte.monocle.beads.query-test
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.set :as set]
+            [clojure.string :as string]
+            [clojure.test :refer [deftest is testing]]
             [mlimotte.monocle.beads.issue :as issue]
             [mlimotte.monocle.beads.query :as query]
             [mlimotte.monocle.beads.tree :as tree]
@@ -61,12 +63,24 @@
         "no params = bd's default set (closed excluded)")
     (is (= (get sets "label-US1-all") (match-ids {:label "US1" :status "all"}))
         "--label is AND / has-label")
-    (is (= (get sets "title-contains-panel-all") (match-ids {:q "panel" :status "all"}))
-        "--title-contains, case-insensitive")
+    ;; :q matches title OR id — bd --title-contains remains authoritative for
+    ;; the title half, so its result is a SUBSET of :q's (FR-024c + FR-003)
+    (is (set/subset? (set (get sets "title-contains-panel-all"))
+                     (set (match-ids {:q "panel" :status "all"})))
+        "every --title-contains match is a :q match")
     (is (= (match-ids {:q "PANEL" :status "all"}) (match-ids {:q "panel" :status "all"}))
         "case-insensitivity")
     (is (= (get sets "status-open-type-task") (match-ids {:status "open" :type "task"})))
     (is (= (get sets "priority-1-all") (match-ids {:priority "1" :status "all"})))))
+
+(deftest q-matches-id-substrings
+  (let [hits    (set (match-ids {:q "biuh" :status "all"}))
+        all-ids (map :id (tree/flatten-tree @thread-roots))]
+    (is (contains? hits "thread-biuh") "a bare id fragment finds the issue")
+    (is (every? hits (filter #(string/includes? % "biuh") all-ids))
+        "every id containing the fragment matches")
+    (is (contains? (set (match-ids {:q "thread-biuh.5" :status "all"})) "thread-biuh.5")
+        "a full id matches too")))
 
 (deftest date-sort-orders-by-displayed-value
   (let [sorted (query/sort-tree @thread-roots "date" "desc")

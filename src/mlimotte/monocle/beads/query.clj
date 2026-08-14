@@ -95,7 +95,11 @@
    (FR-024a), but bd's flag semantics are AUTHORITATIVE for what each filter
    means (FR-024c): `--label` is AND (all given labels), `--title-contains`
    is case-INsensitive, priority is 0–4 with 0 highest, `--status` accepts a
-   comma-separated list, and closed is excluded by default."
+   comma-separated list, and closed is excluded by default.
+
+   :q additionally matches the issue ID (substring, case-insensitive) —
+   Monocle's own extension beyond `--title-contains` (FR-003 sanctions the
+   divergence); every bd --title-contains match is still a :q match."
   [{:keys [q status type priority assignee label]}]
   (let [preds (cond-> [(status-pred status)]
                 type     (conj #(= type (:type %)))
@@ -104,10 +108,9 @@
                 assignee (conj #(= assignee (:assignee %)))
                 label    (conj (let [wanted (string/split label #",")]
                                  (fn [i] (every? (set (:labels i)) wanted))))
-                q        (conj (let [ql (string/lower-case q)]
-                                 (fn [i]
-                                   (string/includes?
-                                    (string/lower-case (str (:title i))) ql)))))]
+                q        (conj (let [ql   (string/lower-case q)
+                                     hit? #(string/includes? (string/lower-case (str %)) ql)]
+                                 (fn [i] (or (hit? (:title i)) (hit? (:id i)))))))]
     (apply every-pred preds)))
 
 (defn page-count
