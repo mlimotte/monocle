@@ -102,9 +102,15 @@ Calls `bd close --reason` (contracts/bd-cli.md). Never `bd update --status close
 
 | | |
 |---|---|
-| Query | `id`, `ws`, `op` = `add` \| `remove` |
-| Body | signals (the label value for `add`; `remove` carries it in the query) |
+| Query | `id`, `ws`, `op` = `add` \| `remove`, and for `remove` only: **`label`** — the exact label text, **URL-encoded** |
+| Body | Datastar signals. For `add`, the label value is the editor's pending signal; `remove` has no editor and so carries its value in `label` |
 | Returns | **SSE** — patches the label block from the tracker's current labels (FR-045) |
+
+The asymmetry is the affordance, not an oversight: `add` has an open-set editor with a
+pending signal to read, while `remove` is a per-chip control with nothing open. `label`
+**must** be URL-encoded — labels accept spaces (research M5), so an unencoded value is
+wrong on the first label anyone writes with one, and Principle VI requires the encoding
+regardless of what happens to parse today.
 
 Removal requires the confirmation to have been given client-side before the request is
 sent (FR-038); the server writes what it is asked to write. Adding is idempotent

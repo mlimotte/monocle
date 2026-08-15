@@ -14,7 +14,7 @@ come from research D7/D8 and the measurements in research M2–M5.
 | `title` | editable | single-line text | `update --title` | non-blank (FR-012); newlines collapsed in the editor (FR-016g) |
 | `status` | editable | closed-set chooser | `update --status` | from `bd statuses`, **minus `closed`** (FR-027) |
 | `type` | editable | closed-set chooser | `update --type` | from `bd types` (FR-014) |
-| `priority` | editable | closed-set chooser | `update --priority` | P0–P4 |
+| `priority` | editable | closed-set chooser | `update --priority` | P0–P4, a constant — `bd` reports no priority vocabulary (FR-014b) |
 | `assignee` | editable | open set (suggest + free text) | `update --assignee` | any value; clearable (FR-016a) |
 | `estimate` | editable | whole number | `update --estimate` | non-negative integer, clearable (FR-017) |
 | `description` | editable | multi-line, monospaced | `update --description` | ≤ 64 KiB (M2) |
@@ -24,6 +24,7 @@ come from research D7/D8 and the measurements in research M2–M5.
 | `labels` | editable (set) | open set, one at a time | `update --add-label` / `--remove-label` | non-blank (FR-044); spaces allowed (M5) |
 | `id` | read-only | — | — | — |
 | `created-at` `updated-at` `started-at` `closed-at` | read-only | — | — | tracker-stamped |
+| `due` `defer` | read-only | — | — | `bd update` accepts `--due`/`--defer`; FR-018 names both read-only and Out of Scope excludes editing them |
 | `created-by` `owner` | read-only | — | — | no update flag exists for owner |
 | `close-reason` | read-only after the fact | set by the close prompt | `close --reason` | non-blank (FR-022) |
 | `comment-count` `dependency-count` `dependent-count` | read-only | — | — | derived |
@@ -32,6 +33,12 @@ come from research D7/D8 and the measurements in research M2–M5.
 **Invariant (SC-007)**: every field `bd` accepts a value for appears in this table,
 either with an editor or in a read-only row. A field added to `bd` and not to this
 table is a gap the spec forbids.
+
+`bd update` also accepts `--spec-id`, `--external-ref`, `--metadata`, and (on `create`)
+`--skills` and `--context`. These are **not** rows here: they rest on Out of Scope's
+"any tracker field the Requirements section does not name", which is the catch-all that
+keeps SC-007 satisfiable without enumerating every flag `bd` will ever grow. The audit
+task confirms this list against `bd update --help` rather than trusting it.
 
 ## 2. Field editor — transient, client-held, per field per issue
 

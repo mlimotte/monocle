@@ -446,15 +446,23 @@ the added label is present, the removed one is gone, and the rest are untouched.
 - **FR-013**: Fields whose accepted values are a closed set MUST be edited through a
   chooser offering exactly those values with the current value preselected, and choosing
   a value MUST commit it. This applies to **status**, **type**, and **priority**.
-- **FR-014**: The set of values offered for a closed-set field MUST come from the
-  tracker's accepted values, not from a list hardcoded in the UI, so a workspace with
-  custom statuses or types is editable and an unaccepted value is never offered.
-- **FR-014a**: That vocabulary MAY be read once and reused rather than re-read per
+- **FR-014**: The values offered for **status** and **type** MUST come from the tracker's
+  accepted values, not from a list hardcoded in the UI, so a workspace with custom
+  statuses or types is editable and an unaccepted value is never offered.
+- **FR-014a**: The FR-014 vocabulary MAY be read once and reused rather than re-read per
   request — it is tracker configuration, not issue data, and so falls under the same
   exemption as the workspace registry rather than needing an exception. It MUST be keyed
   to the workspace it was read from, because custom statuses and types are per-workspace
   configuration and one workspace's vocabulary MUST NOT be offered while editing
-  another's.
+  another's. FR-014b's priority set is a constant and needs no cache.
+- **FR-014b**: **Priority is the exception to FR-014**, and it is a limit of the tracker
+  rather than a choice: `bd` reports its status and type vocabularies (`bd statuses`,
+  `bd types`) but exposes **no equivalent for priority** — verified 2026-08-15 against
+  `bd` 1.0.3. Priority is therefore offered as the fixed set **P0–P4**, which is what
+  `bd update --priority` documents itself as accepting. This MUST be stated where the
+  set is defined, so a later reader does not "fix" it into a tracker read that has
+  nothing to read. If `bd` ever gains a priority vocabulary command, this requirement is
+  the one to revisit and FR-014 absorbs priority.
 - **FR-015**: Long-form fields — **description**, **design**, **acceptance criteria**,
   and **notes** — MUST be edited in a multi-line editor rendered in a monospaced face,
   seeded with the stored text including line breaks, MUST preserve those line breaks on
@@ -709,11 +717,14 @@ be reversed without reshaping the feature.
   opened**, an explicit user action, rather than on every panel render. FR-016c keeps
   the editor working if that read is slow or fails, so the convenience can be dropped
   under load without dropping the feature.
-- **Priority values are P0–P4** and status values are the tracker's built-ins (open,
-  in_progress, blocked, deferred, closed, pinned, hooked), read from the tracker rather
-  than hardcoded so a workspace with custom statuses or types still works. The tracker
-  reports both sets directly, so this costs one cheap read rather than a scan of the
-  issues.
+- **Status and type values are read from the tracker; priority values are not, because
+  the tracker will not report them.** Status built-ins are open, in_progress, blocked,
+  deferred, closed, pinned, hooked, and types come from `bd types` — both read rather
+  than hardcoded so a workspace with custom statuses or types still works, at the cost
+  of one cheap call each rather than a scan of the issues. **Priority has no such call**:
+  `bd` offers `bd statuses` and `bd types` and nothing for priority, so P0–P4 is a
+  constant in the UI (FR-014b). This is an asymmetry in `bd`, not an inconsistency in the
+  spec, and it is written down so nobody tries to "fix" it later.
 - **The status/type vocabulary may be cached; the assignee/label suggestions may not.**
   This is a distinction, not an inconsistency, and it needs no exception to Principle I:
   a vocabulary is the tracker's *configuration*, which I.2 already exempts in the same

@@ -110,7 +110,7 @@ specs/002-bead-write-ops/
 src/mlimotte/monocle/
 ├── system.clj          ~ kvstore docstring reference only; no new component
 ├── config.clj          ~ + max field length (64 KiB, research M2)
-├── server.clj          ~ + 4 routes (field editor GET, field commit, close,
+├── server.clj          ~ + 5 routes (field editor GET, field commit, close,
 │                         create, label) — route SHAPE change, needs (reset)
 ├── beads/
 │   ├── client.clj      ~ + update-issue! close-issue! create-issue!
