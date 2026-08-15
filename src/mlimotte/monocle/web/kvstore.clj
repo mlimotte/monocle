@@ -3,9 +3,22 @@
    backing: an in-process atom today; Redis/Memcache later implement the same
    protocol without touching callers. Values are opaque (any Clojure value).
 
-   This is where server-owned transient UI state lives (per-tab selection,
-   wizard step, expand/collapse) — application state is NOT a Datastar signal
-   (see docs/ui-conventions.md §State ownership).")
+   Two jobs, both memo-like, neither of them issue data:
+
+   1. Server-owned transient UI state (per-tab selection, wizard step,
+      expand/collapse) — application state is NOT a Datastar signal (see
+      docs/ui-conventions.md §State ownership).
+   2. The tracker's status/type VOCABULARY, keyed per workspace path
+      (`beads.client/statuses`, `types`). That is tracker *configuration*,
+      which Principle I.2 exempts in the same breath as the workspace
+      registry — it changes when someone edits a config file, not when someone
+      edits an issue. It lives here rather than in a component of its own
+      because a memo table for two cheap reads does not need its own
+      lifecycle (002 research D6).
+
+   **Issue data never belongs here.** Anything derived from the issues
+   themselves — the assignee and label suggestion lists — goes stale the moment
+   anyone assigns or labels anything and is explicitly NOT cached (FR-016b).")
 
 (defprotocol KVStore
   "A key/value store whose entries expire after a TTL. Implementations MUST make

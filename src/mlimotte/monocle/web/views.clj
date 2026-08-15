@@ -1,10 +1,10 @@
 (ns mlimotte.monocle.web.views
   "Server-rendered pages and their handlers: the page shell, the split
    list+panel page (/), the #issue-grid and #issue-panel fragments (/grid,
-   /panel), the standalone issue page (/issue/:id), and the workspace
-   select/add POSTs. Handlers receive their dependencies (bd client, workspace
-   registry, page size) from the route-table closure in server.clj — nothing
-   reaches for a global.
+   /panel), the #notice region every write reports into, the standalone issue
+   page (/issue/:id), and the workspace select/add POSTs. Handlers receive
+   their dependencies (bd client, workspace registry, page size) from the
+   route-table closure in server.clj — nothing reaches for a global.
 
    The list page follows ui-conventions.md §3/§9: a shell OUTSIDE both morph
    targets owns the view-state signals; each fragment endpoint returns the
@@ -21,6 +21,7 @@
             [mlimotte.monocle.beads.tree :as tree]
             [mlimotte.monocle.web.assets :as assets]
             [mlimotte.monocle.web.datastar :as datastar]
+            [mlimotte.monocle.web.editors :as editors]
             [mlimotte.monocle.web.grid :as grid]
             [mlimotte.monocle.web.issue-panel :as panel]
             [mlimotte.monocle.web.nav :as nav]
@@ -46,7 +47,13 @@
       [:link {:rel "stylesheet" :href (assets/asset-href "/css/app.css")}]
       [:script {:type "module" :src assets/datastar-cdn}]
       [:script {:src (assets/asset-href "/js/monocle.js") :defer true}]]
-     [:body.monocle-shell
+     ;; The dirty mirror the beforeunload guard reads (glue item 3, FR-008).
+     ;; The SIGNAL name stays server-side and the glue reads only an attribute
+     ;; (ui-conventions §2); it lives on <body>, which is never a morph target,
+     ;; so an open editor's warning survives every fragment update. '1'/''
+     ;; rather than a boolean because Datastar drops an attribute whose value
+     ;; is empty, which is exactly the "not dirty" state.
+     [:body.monocle-shell {"data-attr:data-dirty" "(($dcount||0)>0)?'1':''"}
       [:main
        ;; The document's only h1. Visually hidden by design: the nav brand is
        ;; the visual anchor and the pages carry no printed title — but a page
@@ -61,6 +68,38 @@
   {:status  200
    :headers {"Content-Type" "text/html; charset=utf-8"}
    :body    (apply page-shell title body)})
+
+;; ---------------------------------------------------------------------------
+;; The notice region — the #notice morph target (shell-level)
+;; ---------------------------------------------------------------------------
+
+(def notice-id "notice")
+
+(defn notice
+  "The ONE function that stamps #notice (ui-conventions §3), including its
+   empty state. `n` is {:kind :ok|:warn :text \"…\"} or nil.
+
+   It lives in the page shell, OUTSIDE #issue-grid and #issue-panel, because
+   the writes that most need to report themselves are the ones that destroy
+   both other surfaces: a close dismisses the panel (FR-024) and refreshes the
+   list (FR-025), so a notice rendered inside either would be wiped by the very
+   write that produced it (FR-009a).
+
+   At most one message. The empty element is still rendered — a morph target
+   absent from the DOM cannot be patched — and `.notice:empty` hides it, so an
+   ordinary navigation re-renders the shell and the message is simply gone. It
+   never expires on a timer.
+
+   `:text` is server-authored and goes through hiccup, so it renders as text
+   and never as markup (FR-009)."
+  [{:keys [kind text]}]
+  [:div {:id    notice-id
+         :class (cond-> "notice" kind (str " notice-" (name kind)))
+         ;; announced to a screen reader without stealing focus: the message
+         ;; often explains something that just DISAPPEARED
+         :role  "status"
+         :aria-live "polite"}
+   text])
 
 ;; ---------------------------------------------------------------------------
 ;; View params — the query-string surface shared by / and /grid
@@ -111,6 +150,30 @@
      :issue    (p "issue")
      :ws       (p "ws")}))
 
+(def ^:private view-signal-of
+  "Every view-state param and the signal the shell seeds it into. Derived from
+   `filter-params` and `extra-filters` so a filter added there reaches this
+   too — the whole point of those tables."
+  (merge (into {} (map (juxt :param :signal)) filter-params)
+         {:sort "gsort" :dir "gdir" :page "gpage" :issue "gissue" :ws "gws"}))
+
+(defn signal-params
+  "View params taken from the SIGNALS rather than the query string.
+
+   A write's URL names its target (`?id=…&field=…`), not the view — but a
+   close has to refresh the list under the filters, sort, and page that were in
+   effect before it (FR-025), and a create has to decide whether the new issue
+   is visible under them (FR-035). Datastar sends every signal with every
+   request, so the view state is already in hand; asking the URL for it would
+   mean threading the whole canonical query string through every write
+   expression, and getting it silently wrong the first time one was forgotten."
+  [signals]
+  (let [v #(let [x (get signals %)] (when-not (string/blank? (str x)) (str x)))]
+    (reduce-kv (fn [acc param sig]
+                 (if-let [val (v sig)] (assoc acc param val) acc))
+               {:page (max 1 (or (some-> (v "gpage") parse-long) 1))}
+               (dissoc view-signal-of :page))))
+
 (def ^:private ws-cookie "monocle-ws")
 
 (defn resolve-workspace
@@ -148,14 +211,21 @@
    click on any other cell does (the link would otherwise keep focus)."
   [id]
   (str "if(!(evt.ctrlKey||evt.metaKey||evt.shiftKey)){evt.preventDefault();"
-       "el.focus();"
-       "$gissue=" (cheshire/generate-string id) ";"
-       "@get('/panel'+" (grid/signal-query-js extra-filters) ")}"))
+       ;; FR-008: opening another issue morphs the panel away, taking any open
+       ;; editor's text with it — so warn first. The guard is declarative
+       ;; (Principle IV.4: confirm() over a server-named signal is UI
+       ;; bookkeeping); only the page-UNLOAD half needs real JS.
+       (editors/guarded-js
+        (str "el.focus();"
+             "$gissue=" (cheshire/generate-string id) ";"
+             "@get('/panel'+" (grid/signal-query-js extra-filters) ")"))
+       "}"))
 
 (def ^:private dismiss-js
   "Datastar expression dismissing the panel (FR-034): clear $gissue and
    refetch the (now empty) panel — a state change, not a CSS hide."
-  (str "$gissue='';@get('/panel'+" (grid/signal-query-js extra-filters) ")"))
+  (editors/guarded-js
+   (str "$gissue='';@get('/panel'+" (grid/signal-query-js extra-filters) ")")))
 
 (def ^:private type-icons
   "issue type → glyph, ordered for the legend. Unknown types fall back to •
@@ -195,9 +265,17 @@
    {:key :title    :header "Title"    :sort-key "title"    :td-class "cell-title"
     :th-attrs {:class "th-title" :title title-legend}
     :sort-links [["title" "Title"] ["type" "Type"]]
+    ;; The title is the ONE field editable from a row (FR-010): the list stays
+    ;; a viewer otherwise, so a row click still means "show me this". The
+    ;; pencil is REVEALED here (hover or focus, FR-010a) because the list is
+    ;; deliberately dense, and it is offered only when the workspace is
+    ;; readable (FR-007).
     :render (fn [row]
               (list (type-icon (:type row))
-                    [:a.row-link {:href (panel/issue-href ws (:id row))} (:title row)]
+                    (editors/read-field
+                     {:field :title :id (:id row) :ws (:path ws) :surface :list
+                      :editable? (boolean (:reachable? ws)) :reveal? true}
+                     [:a.row-link {:href (panel/issue-href ws (:id row))} (:title row)])
                     (grid/label-pills (:labels row))))}
    {:key :date     :header "Date"     :sort-key "date"     :render #(grid/date-cell now %)
     :td-class "cell-date"}])
@@ -441,7 +519,10 @@
             {:element (panel/render {:ws ws :issue parsed
                                      :comments (:comments parsed)
                                      :query query :open-js open
-                                     :dismiss-js dismiss})
+                                     :dismiss-js dismiss
+                                     ;; the read succeeded, so editing is safe
+                                     ;; to offer (FR-007)
+                                     :editable? true})
              :found?  true}
             {:element (panel/not-found ws id query dismiss) :found? false})
 
@@ -458,7 +539,7 @@
 ;; Handlers
 ;; ---------------------------------------------------------------------------
 
-(defn- resolve-request
+(defn resolve-request
   "params, the selectable workspace list, and the resolved workspace for a
    request. The RESOLVED workspace is stamped back into :ws, so the canonical
    query string and the gws signal seed always carry it — every history entry
@@ -478,6 +559,23 @@
      :ws         ws
      :unknown-ws unknown-ws}))
 
+(defn create-form
+  "The new-issue form, rendered in the SHELL (outside both morph targets): a
+   successful create refreshes the list and opens the panel, so a form inside
+   either would be destroyed by its own success.
+
+   Nothing is rendered when the workspace cannot be written to (FR-007). The
+   type vocabulary comes from the tracker, like every other chooser; the
+   assignee suggestions are read here because this form is itself the explicit
+   user action FR-016b pays the read on."
+  [ctx {:keys [ws]}]
+  (when (:reachable? ws)
+    (let [bd (:beads/client ctx)]
+      (editors/create-form
+       {:types      (client/types bd (:ui/state-store ctx) (:path ws))
+        :priorities client/priorities
+        :defaults   {:type "task" :priority "2"}}))))
+
 (defn list-page
   "GET / — the full list page: nav + shell owning the view-state signals, with
    the split master-detail layout (ui-conventions.md §9): #issue-grid and
@@ -493,12 +591,23 @@
     (render-html "Monocle"
                  (nav/top-nav selectable ws
                               (merge {:error (:error registry)} nav-opts))
+                 ;; between the nav and the split: full width, outside both
+                 ;; morph targets, empty until a write patches it
+                 (notice nil)
+                 ;; the new-issue form lives in the shell too — a create
+                 ;; refreshes the list AND opens the panel, so a form inside
+                 ;; either would be destroyed by its own success
+                 (create-form ctx resolved)
                  (grid/view-shell
                   {:grid-url       (grid/grid-url "/")
                    :params         params
                    :filters        extra-filters
                    ;; back/forward must restore the panel too (FR-033)
-                   :popstate-extra "@get('/panel'+(location.search||''))"}
+                   :popstate-extra "@get('/panel'+(location.search||''))"
+                   ;; …and it discards open editors, so it warns first
+                   ;; (FR-008). Declining leaves the view as it is; the address
+                   ;; has already moved, which Forward puts back.
+                   :popstate-guard (editors/guarded-js "")}
                   ;; Busy indicator (FR-005b): $fetching is set by data-indicator
                   ;; on every fetching control; CSS delays visibility ~300ms so
                   ;; fast responses never flash. Lives OUTSIDE the morph targets.
@@ -534,6 +643,8 @@
     (-> (render-html (or id "Monocle")
                      (nav/top-nav selectable ws
                                   {:error (:error registry)})
+                     (notice nil)
+                     (create-form ctx resolved)
                      [:div.issue-standalone element])
         (assoc :status (if found? 200 404)))))
 

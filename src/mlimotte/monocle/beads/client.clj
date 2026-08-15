@@ -17,6 +17,8 @@
    specs/001-bd-issue-list/contracts/bd-cli.md."
   (:require [babashka.process :as p]
             [cheshire.core :as json]
+            [clojure.string :as string]
+            [mlimotte.monocle.web.kvstore :as kvstore]
             [taoensso.telemere :as log]))
 
 (defn run
@@ -42,7 +44,9 @@
           (let [{:keys [exit out err]} res]
             (cond
               (not (zero? exit))
-              {:ok? false :kind :exit :exit-code exit :stderr err :cmd cmd}
+              ;; :stdout rides along on failure because bd puts a WRITE's
+              ;; rejection there, not on stderr — see `failure-message`
+              {:ok? false :kind :exit :exit-code exit :stderr err :stdout out :cmd cmd}
 
               (not json?)
               {:ok? true :out out}
@@ -118,3 +122,271 @@
    diagnosable (research.md O2)."
   [client]
   (run client "." ["--version"] :json? false))
+
+;; ---------------------------------------------------------------------------
+;; Vocabulary — the closed sets the choosers offer (002 FR-014)
+;; ---------------------------------------------------------------------------
+
+(defn- vocab-names
+  "Names out of one of bd's vocabulary arrays. The two arrays do NOT agree on
+   shape — verified 2026-08-15 against bd 1.0.3: `built_in_statuses`,
+   `custom_statuses`, and `core_types` are arrays of OBJECTS carrying `name`,
+   while `custom_types` is an array of bare STRINGS. Both are read here so a
+   workspace with custom types is not silently offered the core ones only."
+  [arr]
+  (keep #(if (map? %) (:name %) (not-empty (str %))) arr))
+
+(defn- vocabulary
+  "One `bd <cmd> --json` vocabulary read → a vector of accepted values, or nil
+   when the call failed. `ks` names the arrays to concatenate, built-ins first
+   so the ordinary values sort ahead of a workspace's own additions.
+
+   nil on failure is deliberate and must NOT be cached: a chooser with no
+   values is a broken editor, and caching one failed read would keep it broken
+   for the whole TTL."
+  [client dir cmd ks]
+  (let [res (run client dir [cmd "--json"])]
+    (when (:ok? res)
+      (not-empty (into [] (comp (map #(get (:out res) %)) (mapcat vocab-names)) ks)))))
+
+(def ^:private vocab-specs
+  {:statuses ["statuses" [:built_in_statuses :custom_statuses]]
+   :types    ["types"    [:core_types :custom_types]]})
+
+(defn vocabulary-cached
+  "Accepted values for `kind` (:statuses or :types) in the workspace at `dir`,
+   memoized in `store` under a per-workspace key (FR-014a).
+
+   Cached because this is tracker CONFIGURATION, not issue data — it changes
+   when someone edits `.beads/config.yaml`, not when someone edits an issue
+   (Principle I.2, 002 research D6). Keyed by workspace path because custom
+   statuses and types are per-workspace: one workspace's vocabulary must never
+   be offered while editing another's.
+
+   A failed read returns nil and is not cached, so the next attempt retries.
+
+   A **missing store** reads through without caching rather than throwing: the
+   cache is an optimisation, and a chooser that dies because a memo table was
+   not wired takes the whole editor down with it."
+  [client store kind dir]
+  (let [k        [::vocabulary kind dir]
+        [cmd ks] (vocab-specs kind)]
+    (if-not store
+      (vocabulary client dir cmd ks)
+      (or (kvstore/kv-get store k)
+          (when-let [v (vocabulary client dir cmd ks)]
+            (kvstore/kv-put! store k v))))))
+
+(defn statuses
+  "Status values the tracker accepts in the workspace at `dir` (FR-014).
+   Includes `closed` — the status EDITOR filters it out (FR-027), because a
+   status-editor close records no reason at all; this is the raw vocabulary."
+  [client store dir]
+  (vocabulary-cached client store :statuses dir))
+
+(defn types
+  "Issue types the tracker accepts in the workspace at `dir` (FR-014)."
+  [client store dir]
+  (vocabulary-cached client store :types dir))
+
+(def priorities
+  "P0–P4. **This is a constant on purpose, and not an oversight** (FR-014b):
+   bd reports its status and type vocabularies (`bd statuses`, `bd types`) and
+   exposes NO equivalent for priority — verified 2026-08-15 against bd 1.0.3.
+   `bd update --priority` documents itself as accepting 0–4. Do not \"fix\"
+   this into a tracker read; there is nothing to read. If bd ever grows a
+   priority vocabulary command, FR-014 absorbs priority and this goes away."
+  ["0" "1" "2" "3" "4"])
+
+;; ---------------------------------------------------------------------------
+;; Writes (002). Argv is built HERE and nowhere else (Principle I.3).
+;; ---------------------------------------------------------------------------
+
+(def write-flags
+  "Editable field → the ONE bd flag that writes it. A commit sends only this
+   flag (FR-002), so a concurrent change to any other field survives.
+
+   Every value is a SEPARATE argv element. bd (cobra) assigns the next argv
+   element to the flag, so a value starting with `--` is consumed as the value
+   and cannot smuggle a flag — verified 2026-08-15: `--title '--db=/tmp/evil.db'`
+   stores that string verbatim and `--db` is not honoured (research M1).
+   Nothing may ever interpolate user text into a single argv string, and
+   `babashka.process` runs without a shell so there is no shell to quote for.
+
+   **Argv order matters: flags first, `--` LAST, immediately before the id.**
+   `--` ends flag parsing, so everything after it is positional — putting the
+   id straight after it (`update -- <id> --title v`) makes `--title` a
+   positional too and bd answers `No updates specified` while exiting 0-ish
+   and writing nothing. Measured 2026-08-15; the 001 read verbs get this right
+   by accident because the id is their only argument.
+
+   Absent by design: `--status closed` is never sent here (it records no close
+   reason at all — see `close-issue!`), and there is no `--owner` flag at all,
+   which is why owner is read-only."
+  {:title       "--title"
+   :status      "--status"
+   :type        "--type"
+   :priority    "--priority"
+   :assignee    "--assignee"
+   :estimate    "--estimate"
+   :description "--description"
+   :design      "--design"
+   :acceptance  "--acceptance"
+   :notes       "--notes"})
+
+(def long-form-fields
+  "The fields carrying prose, which are the ones that can hit the tracker's
+   column ceiling (research M2)."
+  #{:description :design :acceptance :notes})
+
+(def ^:private max-message-chars
+  "Cap on a bd failure message. Not a display concern — bd echoes the whole
+   rejected value into `Error 1105: string '…' too long`, so an uncapped
+   message puts 65 KB of the user's own text back on the page."
+  400)
+
+(defn- failure-message
+  "The human-readable reason a bd write failed.
+
+   **bd puts a rejected WRITE on stdout, not stderr** — verified 2026-08-15
+   against bd 1.0.3: `bd update <id> --title \"\" --json` exits 1, prints
+   `{\"error\": \"title cannot be empty\"}` on stdout, and writes NOTHING to
+   stderr. Only id resolution uses stderr prose (`no issue found matching …`).
+   Reading stdout is therefore load-bearing: without it every rejected write
+   would show the user an empty message.
+
+   Truncated, because bd quotes the offending value back in full: an over-long
+   long-form field produces `Error 1105: string 'xxx…' too long` carrying all
+   65 KB of it, and that message is headed for a page."
+  [{:keys [stderr stdout kind timeout-ms]}]
+  (-> (or (not-empty (some-> stdout
+                             (as-> s (try (:error (json/parse-string s true))
+                                          (catch Exception _ nil)))
+                             str
+                             string/trim))
+          (not-empty (some-> stderr string/trim))
+          (when (= :timeout kind) (str "bd timed out after " timeout-ms "ms — process killed."))
+          (str "bd failed: " (name (or kind :unknown))))
+      (as-> m (if (> (count m) max-message-chars)
+                (str (subs m 0 max-message-chars) "…")
+                m))))
+
+(defn- classify
+  "A bd write result → {:outcome …} plus what the surface needs to say.
+
+   Outcomes: `:written` (with the SHORT record's raw output — see
+   `issue/parse-write`; FR-003 still requires a fresh `show-issue` before
+   rendering), `:invalid` (bd rejected the value), `:not-found` (the id is
+   gone), `:failed` (timeout, spawn failure, unparsable output, anything else).
+
+   Classification lives here, with the rest of bd's output format, and never in
+   a render path (Principle I.3)."
+  [res]
+  (cond
+    (:ok? res)
+    {:outcome :written :out (:out res) :cmd (:cmd res)}
+
+    (and (= :exit (:kind res)) (re-find not-found-re (str (:stderr res))))
+    {:outcome :not-found :message (failure-message res) :cmd (:cmd res)}
+
+    ;; bd answered with its own validation verdict — the value is wrong, the
+    ;; tracker is fine. Distinguished from :failed so the surface can keep the
+    ;; editor open on the user's text rather than reporting an outage.
+    (and (= :exit (:kind res)) (some? (:stdout res))
+         (re-find #"\"error\"" (str (:stdout res))))
+    {:outcome :invalid :message (failure-message res) :cmd (:cmd res)}
+
+    :else
+    {:outcome :failed :message (failure-message res) :kind (:kind res) :cmd (:cmd res)}))
+
+(defn- too-long
+  "Refuse an over-long value BEFORE forking bd, with our own message — the
+   tracker's is a raw `Error 1105: string 'xxx…' too long` quoting the whole
+   value back (research M2). nil when the value fits or no ceiling is
+   configured; `system/load-config` always supplies one, and without it the
+   only loss is the nicer message."
+  [{:keys [max-field-bytes]} value]
+  (when (and max-field-bytes value)
+    (let [n (count (.getBytes (str value) "UTF-8"))]
+      (when (> n max-field-bytes)
+        {:outcome :invalid
+         :message (str "Too long: " n " bytes. The tracker's limit is "
+                       max-field-bytes " bytes for this field.")}))))
+
+(defn update-issue!
+  "Write ONE field of one issue — `bd update -- <id> <flag> <value> --json`.
+
+   `field` is a key of `write-flags`; anything else is refused rather than
+   guessed at, so no route can write a field the data model does not name.
+   `value` is passed as a flag VALUE and so is safe verbatim (research M1).
+   Long-form values are length-checked first (research M2).
+
+   Returns a `classify` map. Its `:out` is the SHORT record, which cannot
+   re-render a panel — FR-003's follow-up `show-issue` is mandatory."
+  [client dir id field value]
+  (if-let [flag (write-flags field)]
+    (if-not (valid-id? id)
+      (classify (malformed-id id))
+      (or (when (long-form-fields field) (too-long client value))
+          (classify (run client dir ["update" flag (str value) "--json" "--" (str id)]))))
+    {:outcome :failed :message (str "not an editable field: " (pr-str field))}))
+
+(defn close-issue!
+  "Close one issue WITH a reason — `bd close -- <id> --reason <text>`.
+
+   **This is the only close path.** `bd update --status closed` records no
+   reason at all, and `bd close` with no reason stores the literal placeholder
+   `Closed`, which looks like data while saying nothing (research M4). A blank
+   reason is refused here rather than sent.
+
+   `--force` is never passed: a close the tracker refuses (unsatisfied gates,
+   pinned) is shown to the user, not overridden (FR-028)."
+  [client dir id reason]
+  (cond
+    (not (valid-id? id))            (classify (malformed-id id))
+    (string/blank? reason)  {:outcome :invalid
+                             :message "A close reason is required."}
+    :else (classify (run client dir ["close" "--reason" (str reason) "--" (str id)]
+                         :json? false))))
+
+(defn create-issue!
+  "Create an issue in the workspace at `dir` — `bd create --title <text> … --json`.
+   Only the fields the form actually carries are sent. `labels` is a collection;
+   bd takes them comma-separated, and labels may contain spaces (research M5).
+
+   bd's own defaults apply to anything omitted (`--type task`, `--priority 2`).
+   The result is a bare OBJECT, not an array (see `issue/parse-write`)."
+  [client dir {:keys [title type priority description assignee labels]}]
+  (if (string/blank? title)
+    {:outcome :invalid :message "A title is required."}
+    (or (too-long client description)
+        (classify
+         (run client dir
+              (cond-> ["create" "--title" (str title)]
+                (not (string/blank? type))        (conj "--type" (str type))
+                (not (string/blank? priority))    (conj "--priority" (str priority))
+                (not (string/blank? description)) (conj "--description" (str description))
+                (not (string/blank? assignee))    (conj "--assignee" (str assignee))
+                (seq labels) (conj "--labels" (string/join "," labels))
+                :always      (conj "--json")))))))
+
+(defn- label-op!
+  [client dir id flag label]
+  (cond
+    (not (valid-id? id))           (classify (malformed-id id))
+    (string/blank? label)  {:outcome :invalid :message "A label cannot be blank."}
+    :else (classify (run client dir ["update" flag (str label) "--json" "--" (str id)]))))
+
+(defn add-label!
+  "Add ONE label — `bd update -- <id> --add-label <text> --json`. Idempotent:
+   adding a label the issue already carries is not an error and leaves it
+   carrying the label exactly once (verified 2026-08-15; FR-043)."
+  [client dir id label]
+  (label-op! client dir id "--add-label" label))
+
+(defn remove-label!
+  "Remove ONE label — `bd update -- <id> --remove-label <text> --json`. Other
+   labels are untouched (FR-039). Removing the last one leaves the `labels`
+   key absent, not an empty array."
+  [client dir id label]
+  (label-op! client dir id "--remove-label" label))

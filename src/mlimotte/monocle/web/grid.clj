@@ -129,8 +129,10 @@
    refetches. `filters` is a vector of {:param kw :signal str} for extra grid
    filters — each gets its own seeded signal and popstate reset.
    `popstate-extra` (opts) appends further JS to the popstate handler (e.g.
-   refetching a second morph target)."
-  [{:keys [grid-url params filters popstate-extra]} & body]
+   refetching a second morph target); `popstate-guard` PREFIXES it, so a
+   caller can refuse the whole restore (an unsaved-edit warning) before any
+   signal is touched."
+  [{:keys [grid-url params filters popstate-extra popstate-guard]} & body]
   (into [:div {"data-indicator:fetching" ""
                :data-signals__ifmissing
                (cheshire/generate-string
@@ -142,7 +144,8 @@
                       (for [{:keys [param signal]} filters]
                         [signal (or (get params param) "")])))
                "data-on:popstate__window"
-               (str "let p=new URLSearchParams(location.search);"
+               (str popstate-guard
+                    "let p=new URLSearchParams(location.search);"
                     "$gq=p.get('q')||'';$gstatus=p.get('status')||'';"
                     "$gsort=p.get('sort')||'';$gdir=p.get('dir')||'';"
                     "$gpage=parseInt(p.get('page')||'1');"

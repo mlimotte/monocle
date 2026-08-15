@@ -230,3 +230,127 @@ a stale record in the URL and in the DOM.
   defensible; silently leaving a selected-row marker with no visible row is not.
 - **A not-found record renders *in the panel*, not as an HTTP error.** The list must
   stay usable — same rule as §4's error handling.
+
+## 10. Click-to-edit: a field that becomes its own editor
+
+Added for feature 002 (bead write operations). §§1–9 describe a **viewer**; nothing in
+them says how a rendered value becomes an editable one and back. This section does.
+Carried over from `thread`'s office grid, which arrived at it the hard way; the three
+places 002 departs from it are marked.
+
+### The unit is one field of one record
+
+Not a row, not a form, not a page. A field editor opens, holds one uncommitted value,
+and commits or cancels on its own. **There is no page-level Save** — `thread` batches
+every dirty cell behind one button; Monocle commits per editor (spec FR-005), so the
+request already names its target and the server never has to work out what it is
+writing.
+
+### Signal naming — the server owns it, and it encodes the id
+
+Three signals per open editor, plus exactly one page-level signal:
+
+```
+ed_<field>_<hex>    pending  — what the user has typed
+or_<field>_<hex>    baseline — the stored value at open; the CAS value
+pd_<field>_<hex>    dirty    — pending ≠ baseline, after normalisation
+dcount              page-wide count of dirty editors (ONE signal, fixed size)
+```
+
+`<hex>` is the **lowercase hex of the record id's UTF-8 bytes**. It is not decoration:
+record ids contain `-` and `.`, and `$monocle-4jc` is *subtraction* in a Datastar
+expression, not a signal reference. A `[^a-z0-9] → _` sanitiser is not enough either —
+`a-b` and `a.b` both collapse to `a_b`, and with a hyphenated id prefix plus a dotted
+child id that collision is reachable, not theoretical. Hex is unambiguous, is a valid
+identifier tail, and needs no collision test.
+
+**Only the server generates these names** (§2's last rule, restated because this is
+where it is easiest to break). The glue never reconstructs one; the commit handler
+never *parses* one either — see the transport table below.
+
+**The bound is what the user opened.** Editor signals are never seeded on render, only
+when an editor is opened (FR-048). Three signals at ≈200 bytes of query string per open
+editor, bounded by human effort, is the exception §2's "never one signal per row"
+licenses — it does not scale with the data. `dcount` is one signal regardless.
+
+### The field shell has four states, and one function stamps all four
+
+`#fld-<field>-<hex>` is the morph target. **Read-only, editing, invalid, and conflict
+are four renderings of the same shell**, built in exactly one function. This is §3's
+"one function owns each target's stamp" applied at field granularity, and the failure
+mode is the same one §3 warns about: hand-copy the stamp into the state you render
+least often, and that state silently stops updating.
+
+| State | Shows | Signals |
+|---|---|---|
+| read-only | the stored value + the edit affordance | none held |
+| editing | the control, seeded from the stored value | all three |
+| invalid | the control, the user's text, what is wrong | all three, **kept** |
+| conflict | both values — the tracker's and the user's — and two ways out | all three, **kept** |
+
+Only a successful commit clears the signals. Every failure path leaves the user's text
+on screen and editable; a failed write that discards what was typed is the single worst
+bug this pattern can have.
+
+### Seeding: `data-signals__ifmissing`, never plain `data-signals`
+
+§3 says a fragment must never emit `data-signals` for pending/baseline signals, because
+re-emitting resets the user's edits. The editor fragment emits
+**`data-signals__ifmissing`** for exactly those signals, which writes only when the
+signal is absent and therefore cannot reset anything. That is what lets a re-opened
+editor keep an in-progress edit.
+
+**Plain `data-signals` for pending/baseline signals remains prohibited.** The modifier
+is the whole difference; drop it and the edit "randomly" reverts on the next morph.
+
+### Conflict detection is a CAS baseline, and it is honest about its limits
+
+`or_*` is not a dirty marker — it is the value the editor was seeded with, and the
+commit handler compares it against a **fresh read** of the record before writing. On a
+mismatch the write is refused and both values are rendered for the user to choose
+between.
+
+This narrows the race; it does not close it. Where the store offers no
+compare-and-set, a change landing between the read and the write still wins by arriving
+last. **Never present the check as a guarantee, and never auto-retry a refused write.**
+
+### Transport, per interaction
+
+| Interaction | Rung | Transport |
+|---|---|---|
+| Open an editor | (a) | `GET` → `html-fragment`, morphs the field shell |
+| Cancel an editor | (d) then (a) | expression resets pending to baseline and clears dirty, then `@get`s the read-only shell |
+| Commit a field | (a) | **SSE** — patches the field shell **and** clears that editor's signals in one response |
+| Choose in a closed-set editor | (a) | the same SSE commit; the choice *is* the commit |
+| A write that dismisses or refreshes another target | (a) | **SSE** — every affected target in one response |
+
+Every commit must clear its own signals, or the next fragment re-applies a stale
+pending value — so **every commit is SSE**, and cancel, which writes nothing, is the
+one that stays a read. This is §4's rule, not a new one.
+
+**The commit request names its own target.** `POST …?id=…&field=…` carries the id and
+the field in the query string (URL-encoded, §5); the handler recomputes the three
+signal names and reads them out of the signals map. No signal-name parsing, and so no
+regex whose anchoring quietly constrains what a field may be called.
+
+### Outcome messages live in the shell, not in the fragment
+
+A write that dismisses a panel or refreshes a list destroys the surface that would have
+reported it. The notice region is therefore a shell element **outside every morph
+target**, holding one message at a time, replaced or cleared by the next round-trip and
+never expiring on a timer.
+
+### Gotchas specific to this pattern
+
+- **Blur neither commits nor discards.** Both behaviours get reported as data loss.
+  Closed-set choosers are the one exception, and only because choosing *is* the
+  explicit act.
+- **A single-line editor that receives multi-line text collapses it in the editor**,
+  visibly, before any commit — never silently at write time. A value the user never saw
+  is exactly the silent mangling to avoid.
+- **The affordance must be reachable from the keyboard.** Revealing an edit control on
+  hover alone makes the field uneditable without a pointer; reveal on hover **or**
+  focus, and reserve its space so the row does not reflow as it appears.
+- **The dirty guard needs real JS** (§6): browsers require `preventDefault` from a
+  genuine `beforeunload` listener. *In-page* navigation guards do not — those stay
+  declarative, as a generated expression over `$dcount`.

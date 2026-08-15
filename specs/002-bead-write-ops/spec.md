@@ -2,7 +2,7 @@
 
 **Feature Branch**: `002-bead-write-ops`
 **Created**: 2026-08-15
-**Status**: Draft
+**Status**: Shipped
 **Input**: User description: "Now we want to add some 'write' capabilities. 1. Edit a title from list or from detail. Add a pencil icon to enable this mode. 2. Similarly edit capability for most/all fields in Detail page, including Description and Notes (multiline text boxes, mono-spaced font). Some editors should be drop-downs, like, e.g., type. Use your judgement, things like the dates should not be editable. 3. A close-bead button next to the status edit (as a quick edit). 4. A 'x' to delete a label in the detail view (with confirmation) 5. A 'create bead' button. I think we can put it in top nav, left of 'Workspace'. Title, description, priority, type, etc."
 
 ## Overview
@@ -222,9 +222,9 @@ the close timestamp is set, and the close reason holds what was typed.
     the page re-renders in place showing the closed status, the reason, and the
     tracker-stamped close date.
 15. **Given** an issue was closed, **When** the user opens it again and picks a
-    non-closed status from the status editor, **Then** the issue is reopened, the close
-    control is offered again, and the previous close reason remains visible until it is
-    closed again.
+    non-closed status from the status editor, **Then** the issue is reopened and the
+    close control is offered again. The previous close reason is **not** shown, because
+    the tracker discards it on reopen (FR-030a) — and nothing invents one in its place.
 
 ---
 
@@ -550,8 +550,17 @@ the added label is present, the removed one is gone, and the rest are untouched.
   page in place showing the closed status, the reason, and the tracker-stamped close
   date.
 - **FR-030**: An issue MUST be reopenable by choosing a non-closed status in the status
-  editor. The close reason from its previous closing MUST remain visible until it is
-  closed again.
+  editor.
+- **FR-030a**: **Amended 2026-08-16 against measurement.** FR-030 originally required
+  the close reason from a previous closing to remain visible until the issue was closed
+  again. It is not satisfiable: `bd update --status <non-closed>` on a closed issue
+  **clears both `close_reason` and `closed_at`** — verified against bd 1.0.3. Monocle
+  holds no cache of issue data (Principle I.2), so it cannot display a value the tracker
+  no longer holds, and caching one would be exactly the staleness that principle exists
+  to prevent. The system MUST therefore show no close reason on a reopened issue,
+  because there is none, and MUST NOT synthesise one. An `^:integration` assertion pins
+  bd's current behaviour, so a future bd that preserves the reason fails there and this
+  requirement can be reinstated.
 
 **Creating (US4)**
 
@@ -703,7 +712,9 @@ be reversed without reshaping the feature.
 - **The close reason is set at close time and not editable afterwards.** The tracker
   offers no way to amend it on an already-closed issue; re-closing a reopened issue sets
   a fresh one. It stays in the read-only list (FR-018) for that reason, not because it
-  is uninteresting.
+  is uninteresting. **Reopening discards it entirely** — measured, not assumed — which
+  is why FR-030a amends the original requirement rather than the implementation working
+  around it.
 - **Labels are added one at a time from an open-set editor**, matching the assignee
   editor (FR-016a) rather than a free-text-only field: reusing the workspace's existing
   vocabulary is the common case, inventing a label is the necessary exception, and one

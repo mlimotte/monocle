@@ -76,8 +76,11 @@
    changes without a JVM restart."
   {:ui/state-store     {}
 
-   :beads/client       {:bd-bin     config/BD_BIN
-                        :timeout-ms config/BD_TIMEOUT_MS}
+   :beads/client       {:bd-bin          config/BD_BIN
+                        :timeout-ms      config/BD_TIMEOUT_MS
+                        ;; the write path checks a long-form value against this
+                        ;; BEFORE forking bd (002 research M2)
+                        :max-field-bytes config/MAX_FIELD_BYTES}
 
    :workspace/registry {:file              config/WORKSPACES_FILE
                         :default-workspace config/DEFAULT_WORKSPACE}

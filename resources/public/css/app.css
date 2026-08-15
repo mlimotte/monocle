@@ -152,6 +152,396 @@ input.grid-filter-q,
   font-size: var(--mc-font-size-sm);
 }
 
+/* ── click-to-edit fields ─────────────────────────────────────────────────── */
+/* One morph target per field per issue (#fld-<field>-<hex>), rendered in four
+   states by ONE function (docs/ui-conventions.md §10). The state is a class
+   hook — .field-read / .field-edit / .field-invalid / .field-conflict — so
+   nothing here is an inline style. */
+.field {
+  display: flex;
+  align-items: baseline;
+  gap: var(--mc-field-gap);
+  min-width: 0;
+}
+
+.field-edit,
+.field-invalid,
+.field-conflict {
+  flex-wrap: wrap;
+}
+
+.field .field-value {
+  min-width: 0;
+}
+
+/* the pencil. Its slot is always occupied, so revealing it cannot reflow the
+   row (FR-010b) — opacity, never display. */
+.field button.field-edit {
+  flex: 0 0 var(--mc-edit-slot-w);
+  width: var(--mc-edit-slot-w);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mc-edit-fg);
+  font-size: var(--mc-edit-size);
+  line-height: var(--mc-line-height-tight);
+  cursor: pointer;
+}
+
+.field button.field-edit:hover,
+.field button.field-edit:focus-visible {
+  color: var(--mc-edit-hover-fg);
+}
+
+/* In the dense list the pencil is revealed on row hover OR keyboard focus.
+   Hover alone cannot be reached from the keyboard at all (FR-010a), so the
+   :focus-within and focused-row rules are required, not a refinement. In the
+   detail panel no reveal class is emitted and the pencil is always visible. */
+.field button.field-edit-reveal {
+  opacity: var(--mc-edit-hidden-opacity);
+}
+
+.monocle-grid tr.grid-row:hover .field button.field-edit-reveal,
+.monocle-grid tr.grid-row:focus .field button.field-edit-reveal,
+.monocle-grid tr.grid-row:focus-within .field button.field-edit-reveal,
+.field button.field-edit-reveal:focus-visible {
+  opacity: 1;
+}
+
+/* In a list cell the field sits inline between the type icon and the label
+   pills, so it must not become a block and break that one line. */
+.monocle-grid .cell-title .field {
+  display: inline-flex;
+  vertical-align: baseline;
+  max-width: 100%;
+}
+
+.panel-title .field {
+  align-items: center;
+}
+
+.field-editor {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--mc-field-gap);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.field-input,
+.field-select,
+.field-textarea {
+  padding: var(--mc-editor-pad-y) var(--mc-editor-pad-x);
+  border: var(--mc-hairline) solid var(--mc-editor-border);
+  border-radius: var(--mc-radius);
+  background: var(--mc-editor-bg);
+  color: var(--mc-fg);
+  font-size: var(--mc-font-size-sm);
+  line-height: var(--mc-line-height-tight);
+  min-width: var(--mc-editor-min-w);
+  margin: 0;
+  height: auto;
+  flex: 1 1 auto;
+}
+
+/* Long-form fields keep the author's line structure in a monospaced face and
+   SCROLL rather than growing without bound (FR-015, and the "very long text"
+   edge case).
+
+   Sized against REAL content in this tracker (monocle-n9e.8.1), not guessed:
+   descriptions run to a median of ~450 characters and a p90 of ~700, which at
+   this size is roughly 6–9 wrapped lines; design and acceptance are about half
+   that. The min-height shows a whole median description at once, and the
+   max-height keeps a 6 600-character outlier from taking the viewport.
+
+   `pre-wrap`, NOT `pre`: the measured content is mostly long unbroken
+   paragraphs, so `pre` gives them a horizontal scrollbar and makes them
+   miserable to edit. Soft wrapping does not put newlines into the value
+   (`wrap` defaults to `soft`), so the authored line structure still round-trips
+   verbatim. */
+.field-textarea {
+  font-family: monospace;
+  font-size: var(--mc-editor-mono-size);
+  line-height: var(--mc-editor-mono-line-height);
+  min-height: var(--mc-editor-longform-min-h);
+  max-height: var(--mc-editor-longform-max-h);
+  overflow: auto;
+  resize: vertical;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.field-actions {
+  display: flex;
+  gap: var(--mc-gap-xs);
+  flex: 0 0 auto;
+}
+
+.field-actions button {
+  padding: 0 var(--mc-gap-xs);
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--mc-editor-action-size);
+  line-height: var(--mc-line-height-tight);
+  cursor: pointer;
+  width: auto;
+}
+
+.field-commit { color: var(--mc-editor-commit-fg); }
+.field-cancel { color: var(--mc-editor-cancel-fg); }
+
+.field-message {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--mc-field-msg-fg);
+  font-size: var(--mc-field-msg-size);
+  line-height: var(--mc-line-height-tight);
+}
+
+/* The conflict block: the tracker's value and the user's, side by side, with
+   both ways out. Never a silent overwrite (FR-002a). */
+.field-conflict-block {
+  flex: 1 0 100%;
+  background: var(--mc-conflict-bg);
+  border-left: var(--mc-conflict-accent-w) solid var(--mc-conflict-accent);
+  border-radius: var(--mc-radius);
+  padding: var(--mc-conflict-pad);
+  font-size: var(--mc-font-size-sm);
+  line-height: var(--mc-line-height-tight);
+}
+
+.field-conflict-block dl {
+  margin: 0;
+}
+
+.field-conflict-block dt {
+  color: var(--mc-muted-fg);
+  font-size: var(--mc-font-size-xs);
+}
+
+.field-conflict-block dd {
+  margin: 0 0 var(--mc-gap-xs) 0;
+}
+
+.field-conflict-block pre {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  font-size: var(--mc-editor-mono-size);
+  line-height: var(--mc-editor-mono-line-height);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.field-conflict-actions {
+  display: flex;
+  gap: var(--mc-gap-sm);
+  margin-top: var(--mc-gap-xs);
+}
+
+/* ── close control + reason prompt ────────────────────────────────────────── */
+/* Beside the status field, and offered only while the issue is open (FR-020).
+   The prompt IS the confirmation — there is no second are-you-sure — so it is
+   deliberately a text field rather than a yes/no. */
+.panel-status-cell {
+  display: flex;
+  align-items: baseline;
+  gap: var(--mc-gap-sm);
+  flex-wrap: wrap;
+}
+
+.close-control {
+  padding: 0 var(--mc-gap-xs);
+  margin: 0;
+  width: auto;
+  border: var(--mc-hairline) solid var(--mc-line);
+  border-radius: var(--mc-radius);
+  background: transparent;
+  color: var(--mc-close-btn-fg);
+  font-size: var(--mc-close-btn-size);
+  line-height: var(--mc-line-height-tight);
+  cursor: pointer;
+}
+
+/* Always in the DOM so a refused close can patch it with the typed reason
+   still in place; shown by a signal rather than created on demand. */
+.close-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-close-prompt-gap);
+  padding: var(--mc-close-prompt-pad);
+  margin-bottom: var(--mc-gap-sm);
+  background: var(--mc-close-prompt-bg);
+  border-radius: var(--mc-radius);
+  font-size: var(--mc-font-size-sm);
+}
+
+.close-prompt label {
+  color: var(--mc-muted-fg);
+  font-size: var(--mc-font-size-xs);
+  margin: 0;
+}
+
+.close-reason {
+  min-width: var(--mc-close-reason-min-w);
+  padding: var(--mc-editor-pad-y) var(--mc-editor-pad-x);
+  border: var(--mc-hairline) solid var(--mc-line);
+  border-radius: var(--mc-radius);
+  font-size: var(--mc-font-size-sm);
+  margin: 0;
+  height: auto;
+}
+
+.close-prompt-actions {
+  display: flex;
+  gap: var(--mc-gap-sm);
+}
+
+.close-prompt-actions button {
+  width: auto;
+  margin: 0;
+  padding: var(--mc-control-pad-y) var(--mc-control-pad-x);
+  font-size: var(--mc-font-size-sm);
+  line-height: var(--mc-line-height-tight);
+}
+
+/* ── new-issue form ───────────────────────────────────────────────────────── */
+/* In the SHELL, outside both morph targets: a successful create refreshes the
+   list and opens the panel, so a form inside either would be destroyed by its
+   own success. Always in the DOM, shown by a signal, so a FAILED create can
+   patch it with every entered value still in place (FR-036). */
+.create-control {
+  width: auto;
+  margin: 0;
+  padding: var(--mc-control-pad-y) var(--mc-control-pad-x);
+  border: var(--mc-hairline) solid var(--mc-line);
+  border-radius: var(--mc-radius);
+  background: var(--mc-bg);
+  color: var(--mc-create-btn-fg);
+  font-size: var(--mc-font-size-sm);
+  line-height: var(--mc-line-height-tight);
+  cursor: pointer;
+}
+
+.create-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-create-form-gap);
+  width: var(--mc-create-form-w);
+  max-width: var(--mc-dialog-max-w);
+  padding: var(--mc-create-form-pad);
+  margin-bottom: var(--mc-gap-sm);
+  background: var(--mc-surface-bg);
+  border: var(--mc-hairline) solid var(--mc-line);
+  border-radius: var(--mc-radius);
+  box-shadow: var(--mc-shadow);
+}
+
+.create-form h4 {
+  margin: 0;
+}
+
+.create-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-gap-xs);
+}
+
+.create-field label {
+  color: var(--mc-muted-fg);
+  font-size: var(--mc-font-size-xs);
+  margin: 0;
+}
+
+.create-row {
+  display: flex;
+  gap: var(--mc-gap-sm);
+}
+
+.create-row .create-field {
+  flex: 1 1 auto;
+}
+
+/* ── label add / remove ───────────────────────────────────────────────────── */
+/* Adding takes no confirmation; removing does. Only one of the two loses
+   information, and the remove affordance sits beside the result of the add. */
+.panel-labels {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-gap-xs);
+  flex-wrap: wrap;
+}
+
+.label-pill .label-remove {
+  width: auto;
+  margin: 0 0 0 var(--mc-gap-xs);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mc-label-remove-fg);
+  font-size: var(--mc-font-size-xs);
+  line-height: var(--mc-line-height-tight);
+  cursor: pointer;
+}
+
+.label-pill .label-remove:hover,
+.label-pill .label-remove:focus-visible {
+  color: var(--mc-label-remove-hover-fg);
+}
+
+.label-add {
+  width: auto;
+  margin: 0;
+  padding: 0 var(--mc-gap-xs);
+  border: 0;
+  background: transparent;
+  color: var(--mc-label-add-fg);
+  font-size: var(--mc-font-size-xs);
+  line-height: var(--mc-line-height-tight);
+  cursor: pointer;
+}
+
+.label-editor {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-gap-xs);
+}
+
+/* ── notice ───────────────────────────────────────────────────────────────── */
+/* The outcome of a write, full width directly below the nav and OUTSIDE both
+   morph targets (002 FR-009a): a close dismisses the panel and refreshes the
+   list, so both surfaces that could have reported it may be gone.
+   Empty is the resting state — hidden by CSS rather than by omitting the
+   element, because a morph target that is not in the DOM cannot be patched. */
+.notice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--mc-notice-gap);
+  padding: var(--mc-notice-pad-y) var(--mc-notice-pad-x);
+  margin-bottom: var(--mc-gap-sm);
+  border-radius: var(--mc-radius);
+  border-left: var(--mc-notice-accent-w) solid transparent;
+  font-size: var(--mc-font-size-sm);
+  line-height: var(--mc-line-height-tight);
+  color: var(--mc-fg);
+}
+
+.notice:empty {
+  display: none;
+}
+
+.notice-ok {
+  background: var(--mc-notice-ok-bg);
+  border-left-color: var(--mc-notice-ok-accent);
+}
+
+.notice-warn {
+  background: var(--mc-notice-warn-bg);
+  border-left-color: var(--mc-notice-warn-accent);
+}
+
 /* ── grid ─────────────────────────────────────────────────────────────────── */
 /* Ported from thread's office grid; its inline style="" attributes became the
    class hooks below (research.md D7). */

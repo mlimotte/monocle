@@ -10,6 +10,7 @@
             [hiccup2.core :as h]
             [mlimotte.monocle.beads.client :as client]
             [mlimotte.monocle.system :as system]
+            [mlimotte.monocle.web.editors :as editors]
             [mlimotte.monocle.web.views :as views]
             [mlimotte.monocle.workspace :as workspace])
   (:import (java.nio.file Files)
@@ -141,3 +142,89 @@
   (let [html (views/page-shell "Monocle" [:p "body"])]
     (is (= 1 (count (re-seq #"<h1" html))))
     (is (string/includes? html "Monocle"))))
+
+(deftest the-notice-region-is-outside-both-morph-targets
+  ;; FR-009a. A close dismisses the panel and refreshes the list, so a notice
+  ;; rendered inside either would be destroyed by the write that produced it.
+  (let [html (render (views/notice {:kind :ok :text "Closed mono-1."}))]
+    (is (string/includes? html "id=\"notice\""))
+    (is (string/includes? html "notice-ok"))
+    (is (string/includes? html "Closed mono-1.")))
+  (testing "the empty state still renders the element — an absent target cannot be patched"
+    (let [html (render (views/notice nil))]
+      (is (string/includes? html "id=\"notice\""))
+      (is (not (string/includes? html "notice-ok")))
+      (is (not (string/includes? html "notice-warn")))
+      (is (re-find #"<div[^>]*></div>" html) "empty, so .notice:empty hides it")))
+  (testing "one stamp, every kind"
+    (is (string/includes? (render (views/notice {:kind :warn :text "x"})) "notice-warn")))
+  (testing "text renders as text, never as markup (FR-009)"
+    (is (string/includes? (render (views/notice {:kind :ok :text "<b>hi</b>"}))
+                          "&lt;b&gt;hi&lt;/b&gt;"))))
+
+(deftest an-ordinary-navigation-renders-an-empty-notice
+  ;; The region belongs to the shell, so any full render clears it — no timer,
+  ;; and nothing to expire server-side.
+  (let [html (:body (views/list-page (ctx) {:query-params {} :cookies {}}))]
+    (is (string/includes? html "id=\"notice\""))
+    ;; between the nav and the split, and outside both targets
+    (is (< (string/index-of html "id=\"notice\"")
+           (string/index-of html "id=\"issue-grid\"")))
+    (is (< (string/index-of html "top-nav") (string/index-of html "id=\"notice\"")))))
+
+(deftest the-dirty-mirror-is-on-the-shell-not-a-morph-target
+  ;; FR-008 / glue item 3. The beforeunload listener reads an ATTRIBUTE so the
+  ;; signal name stays server-owned; <body> never morphs, so an open editor's
+  ;; warning survives every fragment update.
+  (let [html (views/page-shell "Monocle" [:p "body"])]
+    (is (string/includes? html "data-attr:data-dirty"))
+    (is (string/includes? html "$dcount"))
+    (is (< (string/index-of html "data-attr:data-dirty") (string/index-of html "<main")))))
+
+(deftest the-list-offers-a-revealed-title-pencil-and-nothing-else
+  ;; FR-010/FR-010a: the title is the ONE field editable from a row, so a row
+  ;; click still means "show me this".
+  (let [ws   {:path (temp-workspace!) :label "t" :reachable? true}
+        html (render (views/issue-grid (ctx) {:ws ws} {:page 1}))]
+    ;; bd cannot be spawned here, so the grid renders its error state — the
+    ;; pencil wiring is asserted through the column renderer instead
+    (is (string/includes? html "issue-grid")))
+  (let [render-title (:render (nth (#'views/issue-columns (java.time.Instant/now)
+                                                          {:path "/ws" :reachable? true})
+                                   2))
+        html (render (render-title {:id "mono-1" :title "a title" :type "task"}))]
+    (is (string/includes? html "field-edit-reveal") "revealed, not permanent (dense list)")
+    (is (string/includes? html (editors/field-element-id :title "mono-1" :list)))
+    (is (string/includes? html "evt.stopPropagation()")
+        "activating the pencil must not also activate the row")
+    (is (string/includes? html "a title")))
+  (testing "FR-007: an unreachable workspace renders no pencil at all"
+    (let [render-title (:render (nth (#'views/issue-columns (java.time.Instant/now)
+                                                            {:path "/ws" :reachable? false})
+                                     2))
+          html (render (render-title {:id "mono-1" :title "a title"}))]
+      (is (not (string/includes? html "field-edit")))
+      (is (string/includes? html "a title") "the value is still shown"))))
+
+(deftest every-in-page-navigation-warns-before-discarding-an-edit
+  ;; FR-008's declarative half: row activation, panel dismiss, browser back and
+  ;; the workspace switch all morph an open editor away, so each warns first.
+  ;; Only the page-UNLOAD case needs real JS (glue item 3).
+  (let [row     (#'views/open-issue-js "mono-1")
+        dismiss @#'views/dismiss-js
+        html    (:body (views/list-page (ctx) {:query-params {} :cookies {}}))]
+    (doseq [[label js] [["row activation" row] ["panel dismiss" dismiss]]]
+      (is (string/includes? js "$dcount") label)
+      (is (string/includes? js "confirm(") label))
+    (testing "the guard runs before any state change, not after"
+      (is (< (string/index-of row "confirm(") (string/index-of row "$gissue="))))
+    (testing "browser back and the workspace switch are guarded on the page too"
+      ;; both are attributes, so they arrive HTML-escaped
+      (is (string/includes? html "popstate__window"))
+      (is (re-find #"data-on:popstate__window=\"[^\"]*\$dcount" html))
+      (is (re-find #"data-on:change=\"[^\"]*\$dcount" html)))
+    (testing "and none of it is new JS — the glue file still holds three items"
+      (let [glue (slurp (io/resource "public/js/monocle.js"))]
+        (is (= 3 (count (re-seq #"(?m)^/\* \d\. " glue))))
+        (is (= 1 (count (re-seq (re-pattern "addEventListener\\('beforeunload'") glue)))
+            "exactly one unload listener, and it is the only real JS in FR-008")))))

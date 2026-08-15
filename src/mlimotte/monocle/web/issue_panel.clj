@@ -10,9 +10,12 @@
    records and none of that may bury the issue the user asked for.
 
    Rendering only. Callers supply the issue map, comments, and the Datastar
-   click expressions (`open-js`, `dismiss-js`) — this namespace knows no
-   signal names and does no data access."
-  (:require [java-time.api :as jt])
+   click expressions (`open-js`, `dismiss-js`) — this namespace does no data
+   access and knows no signal names of its own: the editable fields render
+   through `web/editors`, which owns the naming scheme, and the write pipeline
+   lives in `web/writes` (002 research D10)."
+  (:require [mlimotte.monocle.web.editors :as editors]
+            [java-time.api :as jt])
   (:import (java.net URLEncoder)))
 
 (defn- enc [s] (URLEncoder/encode (str s) "UTF-8"))
@@ -33,14 +36,31 @@
     (list [:dt label]
           [:dd (cond-> {} title (assoc :title title)) value])))
 
+(defn- editable-row
+  "A meta row whose value is a field editor. Unlike `meta-row` it renders even
+   when the value is ABSENT — an unset assignee or estimate still has to be
+   settable, and a row that appears only once a value exists cannot be used to
+   create one."
+  [{:keys [ws id editable?]} field value]
+  (list [:dt (editors/field-label field)]
+        [:dd (editors/read-field {:field field :id id :ws (:path ws) :surface :panel
+                                  :editable? (boolean editable?) :value value})]))
+
+(defn- editable-longform
+  "A long-form section whose body is a field editor. Also renders when empty,
+   for the same reason as `editable-row`; the read-only body keeps 001's <pre>
+   so authored line structure survives (FR-030)."
+  [{:keys [ws id editable?]} field text]
+  [:section.panel-longform
+   [:h4 (editors/field-label field)]
+   ;; the body comes from editors/read-body, the SAME function the commit's
+   ;; re-render uses — two renderers here means the <pre> disappears the first
+   ;; time the field is edited
+   (editors/read-field {:field field :id id :ws (:path ws) :surface :panel
+                        :editable? (boolean editable?) :value text})])
+
 (defn- date-row [label inst]
   (when inst (meta-row label (fmt-inst inst) (str inst))))
-
-(defn- longform [label text]
-  (when text
-    [:section.panel-longform
-     [:h4 label]
-     [:pre.longform text]]))
 
 (defn- issue-link
   "A link to `id` that opens in the panel when `open-js` is supplied (the
@@ -124,8 +144,9 @@
      :comments parsed comments (may be empty)
      :query    canonical query string to stamp on data-query
      :open-js  (fn [id] → Datastar click expr opening id in the panel)
-     :dismiss-js Datastar expr dismissing the panel"
-  [{:keys [ws issue comments query open-js dismiss-js]}]
+     :dismiss-js Datastar expr dismissing the panel
+     :editable? whether write affordances may be offered (FR-007)"
+  [{:keys [ws issue comments query open-js dismiss-js editable?]}]
   (let [{:keys [id title status type priority assignee owner labels parent
                 created-at updated-at started-at closed-at close-reason
                 description design acceptance notes estimated-minutes
@@ -143,34 +164,64 @@
                              :title "Open full page in a new tab"} "open full page ↗"]
          [:button#panel-dismiss.panel-dismiss
           {:type "button" :title "Dismiss (Esc)" "data-on:click" dismiss-js} "✕"]])]
-     [:h4.panel-title title]
-     (when labels
-       [:div.panel-labels
-        [:span.label-pills (for [l labels] [:span.label-pill l])]])
-     [:dl.panel-meta
-      (meta-row "Status" status)
-      (meta-row "Type" type)
-      (meta-row "Priority" (some->> priority (str "P")))
-      (meta-row "Assignee" assignee)
-      (meta-row "Owner" owner)
-      (meta-row "Created by" created-by)
-      (meta-row "Estimate" (some-> estimated-minutes (str " min")))
-      (date-row "Created" created-at)
-      (date-row "Updated" updated-at)
-      (date-row "Started" started-at)
-      (date-row "Closed" closed-at)
-      (meta-row "Close reason" close-reason)
-      (meta-row "Comments" comment-count)
-      (meta-row "Dependencies" dependency-count)
-      (meta-row "Dependents" dependent-count)]
+     ;; The panel's pencil is permanently visible: one issue, no density cost
+     ;; (FR-010a). `editable?` is false on a workspace whose data could not be
+     ;; read — no affordance that cannot work (FR-007).
+     [:h4.panel-title
+      (editors/read-field {:field :title :id id :ws (:path ws) :surface :panel
+                           :editable? (boolean editable?)}
+                          title)]
+     ;; Always rendered, even with no labels: an unlabelled issue must be
+     ;; labellable (FR-040), and the block is the morph target every label
+     ;; change patches (FR-045).
+     (editors/label-block {:id id :ws (:path ws)} labels {:editable? (boolean editable?)})
+     ;; Editable fields first, then the ones the tracker computes or stamps.
+     ;; The split is FR-018/FR-019 and it is visible in the code: anything
+     ;; reached through `editable-row` has an editor, anything reached through
+     ;; `meta-row`/`date-row` deliberately does not.
+     (let [ed {:ws ws :id id :editable? editable?}]
+       [:dl.panel-meta
+        ;; the close control sits BESIDE the status field (FR-020) and is
+        ;; offered only while the issue is open — the one door in, and it asks
+        ;; why. Reopening goes back through the status editor (FR-030).
+        (list [:dt (editors/field-label :status)]
+              [:dd.panel-status-cell
+               (editors/read-field {:field :status :id id :ws (:path ws) :surface :panel
+                                    :editable? (boolean editable?) :value status})
+               (when (and editable? (not= "closed" status))
+                 (editors/close-control {:id id :ws (:path ws)
+                                         :standalone? (nil? dismiss-js)}))])
+        (editable-row ed :type type)
+        (editable-row ed :priority (some->> priority (str "P")))
+        (editable-row ed :assignee assignee)
+        (editable-row ed :estimate (some-> estimated-minutes (str " min")))
+        ;; read-only, each for a stated reason (editors/read-only-fields)
+        (meta-row "Owner" owner)          ; bd exposes no --owner flag
+        (meta-row "Created by" created-by)
+        (date-row "Created" created-at)
+        (date-row "Updated" updated-at)
+        (date-row "Started" started-at)
+        (date-row "Closed" closed-at)
+        (meta-row "Close reason" close-reason) ; set at close time, unamendable
+        (meta-row "Comments" comment-count)
+        (meta-row "Dependencies" dependency-count)
+        (meta-row "Dependents" dependent-count)])
+     ;; The prompt is always rendered and shown by a signal, so it is a stable
+     ;; morph target a REFUSED close can patch with the typed reason intact
+     ;; (FR-028) rather than having to recreate it.
+     (when (and editable? (not= "closed" status))
+       ;; no dismiss-js means the standalone page: no list, no dismissible
+       ;; panel, so the close re-renders THIS page in place (FR-029)
+       (editors/close-prompt {:id id :ws (:path ws) :standalone? (nil? dismiss-js)}))
      (when parent
        [:section.panel-relations
         [:h4 "Parent"]
         [:ul [:li.panel-relation (issue-link ws open-js parent)]]])
-     (longform "Description" description)
-     (longform "Design" design)
-     (longform "Acceptance criteria" acceptance)
-     (longform "Notes" notes)
+     (let [ed {:ws ws :id id :editable? editable?}]
+       (list (editable-longform ed :description description)
+             (editable-longform ed :design design)
+             (editable-longform ed :acceptance acceptance)
+             (editable-longform ed :notes notes)))
      (relation-list ws open-js "Dependencies" dependencies)
      (relation-list ws open-js "Dependents" dependents)
      (when (seq comments)

@@ -108,6 +108,23 @@
   [arr]
   (some-> (first arr) parse-issue))
 
+(defn parse-write
+  "A write's own `--json` output → one issue map, nil when empty.
+
+   This is the SHORT record and must not be mistaken for a full one. Verified
+   2026-08-15 against bd 1.0.3: it carries only id, title, status, priority,
+   issue_type, owner, created_at, created_by, updated_at — it omits labels,
+   acceptance_criteria, close_reason, closed_at, started_at, parent, and every
+   long-form field. Because `parse-issue` never invents a key, those come back
+   ABSENT rather than nil, so a caller that needs one is forced to re-read
+   (FR-003: every write is followed by `show-issue`). Use this for the affected
+   id and for nothing else.
+
+   Two wire shapes, both handled: `bd update` returns an ARRAY of one,
+   `bd create` returns a bare OBJECT."
+  [out]
+  (some-> (if (sequential? out) (first out) out) parse-issue))
+
 (defn date-cell
   "The status-aware date (FR-002b/c): the most recent lifecycle event a row can
    prove, as {:event :closed|:started|:created :at Instant}. Presence-driven —

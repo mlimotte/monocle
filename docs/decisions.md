@@ -333,3 +333,171 @@ honest, and one click from fixed. Rejected: having the launcher POST to
 `/workspace/add`, which would let a shell command write to the user-owned registry
 (FR-025 keeps that a deliberate UI action); and restarting the server against the new
 directory, which FR-018 forbids and would discard the other project's session.
+
+## 2026-08-15 — Writes go over SSE; `web/datastar.clj` gains its first SSE helper
+
+**Decision.** Every write in feature 002 (field commit, close, create, label) responds
+over Server-Sent Events using the Datastar SDK's http-kit adapter, and
+`mlimotte.monocle.web.datastar` gains an `sse-response` helper beside `html-fragment`.
+Reads — opening an editor, cancelling one, the grid and panel fragments — stay plain
+`GET` returning `text/html`. The SDK and its adapter were already declared in
+`deps.edn` and until now unused.
+
+**Why.** A commit must patch an element **and** clear that editor's pending/baseline
+signals in the same response. If it patched only the element, the next fragment render
+would re-apply the stale pending value and the user's committed edit would appear to
+revert; if it cleared signals in a second round-trip, the two could interleave with a
+concurrent change. ui-conventions §4 already reserves SSE for exactly the
+elements-and-signals case — this is the first interaction Monocle has that needs it.
+The close write makes the same point structurally: it patches `#issue-panel`,
+`#issue-grid`, and `#notice` together, and doing that as three GETs would show three
+separate flickers.
+
+**Cost.** A second response shape to keep straight, and SSE's lifecycle (the connection
+must be closed by the handler) is a failure mode plain Ring responses do not have. The
+helper exists so that lifecycle lives in one namespace rather than in each write
+handler. Streaming is deliberately **not** adopted for reads — a fragment that is one
+response has no reason to be a stream, and mixing the two transports on the read path
+would make "which one is this" a question at every endpoint. Rejected: doing writes as
+GET+html and clearing signals from a `data-on:*` expression after the response — it
+puts the correctness of the commit in the client's hands and races the morph.
+
+## 2026-08-15 — `data-signals__ifmissing` satisfies Principle V.5; plain `data-signals` stays prohibited
+
+**Decision.** The field-editor fragment seeds its pending (`ed_*`), baseline (`or_*`),
+and dirty (`pd_*`) signals with **`data-signals__ifmissing`**, and this is read as
+compliant with constitution Principle V.5 ("a fragment MUST NOT emit `data-signals` for
+pending/baseline signals"). Plain `data-signals` for those signals remains prohibited,
+and the reading is written into `docs/ui-conventions.md` §10 rather than left to be
+re-derived.
+
+**Why.** V.5's stated rationale is that re-emitting **resets the user's edits**. The
+`__ifmissing` modifier writes a signal only when it is absent, so it cannot reset
+anything — the intent is satisfied while the literal wording is ambiguous about whether
+the modified attribute counts as "emitting `data-signals`". It is also what makes a
+re-opened editor keep an in-progress edit, which is a requirement of the pattern rather
+than a nicety. This is `thread`'s scheme, where the same seeding has been in service.
+
+**Cost.** A rule that now depends on a modifier, so a future reader skimming for
+`data-signals` in the editor renderer will find something that looks like a violation
+and has to be told why it is not — which is the reason this entry and the §10 text
+exist. If a reviewer rejects the reading, the fallback is to seed both signals from the
+editor control's own value instead of an attribute: more generated expression, no
+behaviour change, and it becomes a Complexity Tracking row in the plan. Rejected:
+amending Principle V.5's wording, which would edit a binding constitution clause to
+suit one feature.
+
+## 2026-08-15 — JS glue gains its third item: a `beforeunload` dirty guard
+
+**Decision.** `resources/public/js/monocle.js` grows from two enumerated items to
+three. The new item is a `beforeunload` listener that calls `preventDefault` when the
+page holds unsaved editor text. It reads that fact from a single server-named signal,
+`$dcount`, mirrored onto a DOM attribute by a generated expression — the glue neither
+knows a signal name nor counts anything itself. **In-page** navigation (row activation,
+panel dismiss, workspace switch, close) is *not* guarded here: those stay declarative,
+as `$dcount > 0 ? confirm(…) && <action> : <action>` in the server-generated expression
+that already performs the action.
+
+**Why.** 001's glue header states that a third item "is a design decision requiring a
+docs/decisions.md entry, not an edit here" — this is that entry. ui-conventions §6
+already names a `beforeunload` dirty guard as a legitimate glue item, and the reason is
+concrete: browsers honour the unload prompt only from a real listener calling
+`preventDefault`, which no Datastar attribute expresses. Spec FR-008 requires the warning
+for page unload as well as in-page navigation, so the two halves are split by what each
+mechanism can actually do rather than by preference.
+
+**Cost.** The glue budget is now three items, and `dcount` becomes a page-level signal
+every editor has to maintain on open, commit, and cancel — a counter that can drift out
+of step with reality if an editor path forgets to adjust it, which would either nag on a
+clean page or fail to warn on a dirty one. It is one signal of fixed size, so Principle
+IV.2's bound on signal count is untouched. Rejected: guarding in-page navigation from
+the glue too, which would mean intercepting clicks the server already owns and
+reconstructing what each one does; and skipping the unload guard entirely, which would
+leave FR-008 half-implemented in the case where the work is hardest to recover.
+
+## 2026-08-15 — The SC-007 audit: five more bd fields, all read-only, two of them new
+
+**Decision.** `bd update --help` and `bd create --help` were walked against the field
+classification (002 data-model.md §1) on bd 1.0.3. Five fields bd accepts values for and
+reports in `bd show --long --json` are recorded as **read-only and not surfaced**:
+`spec_id`, `external_ref`, `metadata`, `ephemeral`, and `no_history`. The register lives
+in `editors/read-only-fields`, next to the fields that ARE shown read-only, with a
+reason on each.
+
+**Why.** SC-007 requires that every field the tracker accepts a value for is either
+editable or explicitly read-only — a field in neither is the silent gap the criterion
+exists to prevent. The first three were anticipated by Out of Scope's catch-all ("any
+tracker field the Requirements section does not name") and the audit confirmed they
+behave as assumed. **`ephemeral` and `no_history` were not anticipated by the spec at
+all**: they are per-issue flags (`--ephemeral`/`--persistent`, `--no-history`/`--history`)
+that govern an issue's lifetime and whether its changes enter Dolt history. They are
+tracker plumbing rather than issue content, so they are recorded rather than given
+editors.
+
+Also confirmed and deliberately NOT new rows: `--append-notes` and `--set-labels` are
+alternate write MODES for `notes` and `labels`, not additional fields; `--claim` sets
+`assignee`; `--body-file`/`--design-file`/`--stdin` are alternate input channels for
+fields already covered (002 research D7 rejects stdin).
+
+**Cost.** The register now mixes two things — fields shown read-only in the panel, and
+fields not shown at all — and the distinction lives only in each entry's wording. The
+alternative was a second table, which would be one more place for the next audit to
+forget to check. Rejected: giving `ephemeral` and `no_history` editors, which would put
+two operational switches in a triage UI and invite someone to flip one without knowing
+what it does to their history.
+
+## 2026-08-15 — SC-002 measured at 1000 issues; the suggestion read is the slow part
+
+**Measured**, on a throwaway workspace of exactly 1000 issues (bd 1.0.3, warm):
+
+| Interaction | Time |
+|---|---|
+| One field commit, end to end (POST → baseline re-read → `bd update` → FR-003 re-read → patched fragment) | **0.33–0.38 s** |
+| Opening a plain field editor (one `bd show --long`) | ~0.34 s |
+| Opening the **assignee** editor (adds the FR-016b suggestion read over the full issue set) | **1.19–1.24 s** |
+
+**Decision.** SC-002's 2 s budget is met with a wide margin: a commit costs about a
+sixth of it, and that is with BOTH mandatory reads in the path — the FR-002a baseline
+comparison and the FR-003 re-read. No change is warranted, and none is made.
+
+**The finding worth writing down is the other row.** The open-set suggestion read costs
+about **0.85 s on top** of an ordinary editor open at 1000 issues — it roughly
+quadruples the latency of opening the assignee or add-label editor. FR-016d deliberately
+refuses an issue-count threshold and names measurement as the thing that would justify a
+time budget or the FR-016f recency window; this is that measurement. **No window is
+applied here**, because FR-016f requires a stated span and a deliberate choice, and
+0.85 s on an explicit user action is tolerable rather than broken. It is recorded so the
+next person to feel it has the number rather than a guess, and knows which lever
+FR-016f already licenses.
+
+**Cost.** The suggestion read stays at full cost until someone decides otherwise. The
+alternative — quietly adding a 90-day window now — would be exactly the unannounced
+narrowing FR-016f forbids, and would make the assignee list silently different from the
+one the filter controls offer.
+
+## 2026-08-16 — FR-030 amended: a reopened issue shows no close reason, because bd discards it
+
+**Decision.** FR-030 required the close reason from a previous closing to stay visible
+until the issue was closed again. It is not satisfiable and the requirement is amended
+(spec FR-030a) rather than worked around: `bd update --status <non-closed>` on a closed
+issue **clears `close_reason` and `closed_at` both**, measured against bd 1.0.3. A
+reopened issue therefore shows no close reason, because there is none.
+
+**Why.** The only way to keep showing it would be to remember the last value Monocle
+saw — a cache of issue data, which Principle I.2 forbids precisely because it goes stale
+the moment anyone edits outside Monocle, and the constitution's own premise is that the
+tracker IS edited outside Monocle between every pair of requests. A remembered close
+reason would be worse than an absent one: it would look like tracker data while being
+this process's memory, and it would survive a second writer reopening and re-closing the
+issue with a different reason. Showing nothing is the honest rendering of what the
+tracker holds.
+
+**Cost.** History is lost on reopen, and Monocle cannot help — the reason a piece of
+work stopped is gone the moment someone restarts it. That is a real loss, and it belongs
+to bd rather than to this feature; `monocle-4r7` (a view of an issue's change history)
+is where it would be recovered if bd ever exposes one. An `^:integration` assertion in
+`beads/client-test` pins bd's current behaviour, so a future bd that PRESERVES the
+reason fails there loudly and FR-030 can be reinstated instead of quietly staying
+amended. Rejected: caching the last-seen reason (Principle I.2); and warning the user
+before a reopen that the reason will be lost, which puts a modal in front of the
+ordinary status editor for a fact bd is responsible for.

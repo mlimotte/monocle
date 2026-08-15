@@ -1,6 +1,7 @@
-/* Monocle JS glue (feature 001-bd-issue-list).
- * Exactly TWO items, enumerated per FR-039 and ui-conventions.md §6; a third
- * is a design decision requiring a docs/decisions.md entry, not an edit here.
+/* Monocle JS glue (features 001-bd-issue-list, 002-bead-write-ops).
+ * Exactly THREE items, enumerated per FR-039 and ui-conventions.md §6; a
+ * fourth is a design decision requiring a docs/decisions.md entry, not an edit
+ * here. Item 3 has its entry (docs/decisions.md 2026-08-15).
  *
  *   1. Keyboard/focus bookkeeping (FR-037) — ladder rungs a–d rejected:
  *      roving row focus needs scrollIntoView and delegation to the focused
@@ -15,10 +16,20 @@
  *      initial entry so Back never pushes spuriously. The reverse direction
  *      (popstate → refetch) is declarative: data-on:popstate__window on the
  *      view shell.
+ *   3. beforeunload dirty guard (002 FR-008) — rungs a–d rejected: a browser
+ *      honours the unload prompt ONLY from a real listener calling
+ *      preventDefault, which no attribute expresses. It reads one fact —
+ *      "this page holds unsaved editor text" — from a data-dirty attribute
+ *      the SERVER mirrors off the $dcount signal, so this file still knows no
+ *      signal name and counts nothing itself.
+ *      IN-PAGE navigation (row activation, panel dismiss, workspace switch,
+ *      close) is deliberately NOT guarded here: those stay declarative, in
+ *      the generated expression that already performs the action.
  *
- * Neither item renders data, derives a value, owns application state, or
- * knows a signal name: which issue is open lives in the address, and
- * Enter/Escape delegate to server-rendered controls.
+ * No item renders data, derives a value, owns application state, or knows a
+ * signal name: which issue is open lives in the address, dirtiness arrives as
+ * a server-stamped attribute, and Enter/Escape delegate to server-rendered
+ * controls.
  */
 
 /* 1. Keyboard/focus bookkeeping (FR-037). */
@@ -103,4 +114,20 @@
   if (document.body) { init(); } else {
     document.addEventListener('DOMContentLoaded', init);
   }
+})();
+
+/* 3. beforeunload dirty guard (002 FR-008). */
+(function () {
+  window.addEventListener('beforeunload', function (e) {
+    /* The server mirrors ($dcount||0)>0 onto this attribute (views/page-shell).
+     * Reading an attribute rather than a signal is what keeps the signal name
+     * server-owned — ui-conventions.md §2. */
+    if (document.body && document.body.getAttribute('data-dirty') === '1') {
+      /* Both are required: preventDefault is the modern contract, returnValue
+       * is what older browsers still check. The browser shows its own wording;
+       * a custom string has been ignored for years. */
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
 })();

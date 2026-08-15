@@ -91,3 +91,43 @@
     (is (every? #(or (nil? (:labels %)) (seq (:labels %))) parsed)
         "labels are absent, never empty")
     (is (every? #(or (nil? (:created-by %)) (string? (:created-by %))) parsed))))
+
+;; --- the write half (002) ---------------------------------------------------
+
+(def ^:private update-json
+  "Captured verbatim from `bd update tst-77v --title \"new title\" --json`
+   against bd 1.0.3 on 2026-08-15. An ARRAY of one SHORT record."
+  [{:id "tst-77v" :title "new title" :status "open" :priority 2
+    :issue_type "task" :owner "mslimotte@gmail.com"
+    :created_at "2026-08-15T19:36:54Z" :created_by "mlimotte"
+    :updated_at "2026-08-15T19:36:54Z"}])
+
+(def ^:private create-json
+  "Captured verbatim from `bd create --title … --json`. A bare OBJECT, not an
+   array, and it carries schema_version (which is not an issue field)."
+  {:assignee "alice" :created_at "2026-08-15T19:37:41.358991Z"
+   :created_by "mlimotte" :description "desc here" :id "tst-6og"
+   :issue_type "feature" :owner "mslimotte@gmail.com" :priority 1
+   :schema_version 1 :status "open" :title "created via flag"
+   :updated_at "2026-08-15T19:37:41.358991Z"})
+
+(deftest write-record-parses-both-wire-shapes
+  (testing "bd update returns an array of one"
+    (is (= "tst-77v" (:id (issue/parse-write update-json)))))
+  (testing "bd create returns a bare object"
+    (let [parsed (issue/parse-write create-json)]
+      (is (= "tst-6og" (:id parsed)))
+      (is (= "feature" (:type parsed)))
+      (is (nil? (:schema-version parsed)) "schema_version is not an issue field")))
+  (testing "empty output is nil, not a blank record"
+    (is (nil? (issue/parse-write [])))
+    (is (nil? (issue/parse-write nil)))))
+
+(deftest write-record-omits-are-absent-not-nil
+  ;; The short record cannot re-render the panel — FR-003 makes the follow-up
+  ;; `bd show --long` a correctness requirement. A caller must be FORCED to
+  ;; notice, so the omitted keys must be absent rather than nil-filled.
+  (let [parsed (issue/parse-write update-json)]
+    (doseq [k [:labels :acceptance :close-reason :closed-at :started-at :parent
+               :description :design :notes]]
+      (is (not (contains? parsed k)) (str k " must be absent, not nil")))))

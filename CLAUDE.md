@@ -108,8 +108,10 @@ One process, one composition root.
 | `mlimotte.monocle.system` | Integrant graph (`load-config`) + `init-key`/`halt-key!` for every component; telemere logging setup |
 | `mlimotte.monocle.config` | Every path/port/env value; nothing else hardcodes one |
 | `mlimotte.monocle.server` | http-kit + reitit route table; the `:http/server` component |
-| `mlimotte.monocle.web.views` | Page shell + server-rendered pages (hiccup) |
-| `mlimotte.monocle.web.datastar` | Datastar↔Ring transport (`read-signals`, `html-fragment`) |
+| `mlimotte.monocle.web.views` | Page shell + server-rendered pages (hiccup); the `#notice` region |
+| `mlimotte.monocle.web.editors` | Click-to-edit **rendering**: signal naming, the field classification, the one function that stamps a field's four states. Knows nothing about `bd` |
+| `mlimotte.monocle.web.writes` | The write **handlers**: field commit, close, create, label. Owns the SSE responses and the re-read-and-re-render loop |
+| `mlimotte.monocle.web.datastar` | Datastar↔Ring transport, both directions (`read-signals`, `html-fragment`, `sse-response`, `patch!`) |
 | `mlimotte.monocle.web.assets` | Content-versioned asset URLs; the pinned Datastar bundle |
 | `mlimotte.monocle.web.kvstore` | Ephemeral server-owned UI state (TTL KV protocol, atom impl) |
 
@@ -168,6 +170,7 @@ What's in it, so you know when you need it:
 | 7 | **Styling** — tokens only, no literals in `app.css`, no inline `style=""` |
 | 8 | **Gotchas** — v1.0 colon syntax fails silently, checkbox `checked` morphs by attribute, route-shape changes need `(reset)`, … |
 | 9 | **Master-detail** — two sibling morph targets (list + panel), selection as a `data-class` mirror of one signal, panel-only fetch on row activation, address carries both |
+| 10 | **Click-to-edit** — the per-editor signal scheme (hex-encoded ids), the four states of one field shell, `data-signals__ifmissing` seeding, the CAS baseline, and which interactions are GET vs SSE |
 
 If an interaction doesn't classify onto those, extend the document first — that's a
 design decision, not an implementation detail.

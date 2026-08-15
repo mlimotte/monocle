@@ -6,6 +6,7 @@
   (:require [integrant.core :as ig]
             [muuntaja.core :as m]
             [mlimotte.monocle.web.views :as views]
+            [mlimotte.monocle.web.writes :as writes]
             [org.httpkit.server :as hk]
             [reitit.coercion.malli]
             [reitit.dev.pretty]
@@ -53,7 +54,30 @@
         [["/" {:get {:handler (fn [req] (#'views/list-page ctx req))}}]
          ["/grid" {:get {:handler (fn [req] (#'views/grid-fragment ctx req))}}]
          ["/panel" {:get {:handler (fn [req] (#'views/panel-fragment ctx req))}}]
-         ["/issue/:id" {:get {:handler (fn [req] (#'views/issue-page ctx req))}}]
+         ;; 002 writes. GET opens/closes an editor (a read: html), POST commits
+         ;; it (SSE — one response patches the element AND clears the editor's
+         ;; signals).
+         ;;
+         ;; /issue/field OVERLAPS /issue/:id, and reitit refuses to build a
+         ;; router with an unacknowledged conflict — it throws at server start,
+         ;; not at match time. `:conflicting true` says the overlap is
+         ;; deliberate; reitit's trie then prefers the STATIC segment, so
+         ;; /issue/field reaches the editor and /issue/anything-else reaches the
+         ;; page. The consequence is that no issue whose id is literally
+         ;; "field" can be opened full-page — bd ids are <prefix>-<hash>, so
+         ;; that id cannot occur.
+         ["/issue/field" {:conflicting true
+                          :get  {:handler (fn [req] (#'writes/field-fragment ctx req))}
+                          :post {:handler (fn [req] (#'writes/commit-field ctx req))}}]
+         ["/issue/label" {:conflicting true
+                          :get  {:handler (fn [req] (#'writes/label-editor ctx req))}
+                          :post {:handler (fn [req] (#'writes/label-op ctx req))}}]
+         ["/issue/create" {:conflicting true
+                           :post {:handler (fn [req] (#'writes/create-issue ctx req))}}]
+         ["/issue/close" {:conflicting true
+                          :post {:handler (fn [req] (#'writes/close-issue ctx req))}}]
+         ["/issue/:id" {:conflicting true
+                        :get {:handler (fn [req] (#'views/issue-page ctx req))}}]
          ["/workspace/select" {:post {:handler (fn [req] (#'views/select-workspace ctx req))}}]
          ["/workspace/add" {:post {:handler (fn [req] (#'views/add-workspace ctx req))}}]
          ["/healthz" {:get {:handler (fn [_] {:status 200 :body "ok"})}}]

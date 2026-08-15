@@ -85,6 +85,70 @@
   /* row selection */
   --mc-selected-row-bg: #e3ebfb;
 
+  /* click-to-edit — the field shell and its four states (002) */
+  --mc-field-gap: 0.35rem;
+  --mc-edit-fg: var(--mc-muted-fg);
+  --mc-edit-hover-fg: var(--mc-link-fg);
+  --mc-edit-size: 0.8rem;
+  /* the pencil's space is RESERVED, never toggled: revealing it must not
+     reflow a dense list row (FR-010b) */
+  --mc-edit-slot-w: 1.1rem;
+  --mc-edit-hidden-opacity: 0;
+
+  --mc-editor-pad-y: 0.2rem;
+  --mc-editor-pad-x: 0.35rem;
+  --mc-editor-border: var(--mc-link-fg);
+  --mc-editor-bg: var(--mc-bg);
+  --mc-editor-min-w: 12rem;
+  /* sized against real content (monocle-n9e.8.1): a median description is
+     ~450 chars ≈ 6–9 wrapped lines here, so 10rem shows one whole without
+     scrolling; the cap stops a 6 600-char outlier from taking the viewport */
+  --mc-editor-longform-min-h: 10rem;
+  --mc-editor-longform-max-h: 55vh;
+  --mc-editor-mono-size: 0.8rem;
+  --mc-editor-mono-line-height: 1.45;
+  --mc-editor-action-size: 0.85rem;
+  --mc-editor-commit-fg: var(--mc-status-ok-fg);
+  --mc-editor-cancel-fg: var(--mc-status-error-fg);
+
+  --mc-field-msg-fg: var(--mc-status-error-fg);
+  --mc-field-msg-size: var(--mc-font-size-xs);
+
+  /* conflict block — both values, and two ways out (FR-002a) */
+  --mc-conflict-bg: #fdf4e0;
+  --mc-conflict-accent: var(--mc-status-warn-fg);
+  --mc-conflict-pad: 0.5rem;
+  --mc-conflict-accent-w: 3px;
+
+  /* close control + reason prompt (002 US3) */
+  --mc-close-btn-fg: var(--mc-status-error-fg);
+  --mc-close-btn-size: var(--mc-font-size-xs);
+  --mc-close-prompt-bg: var(--mc-surface-bg);
+  --mc-close-prompt-pad: 0.6rem;
+  --mc-close-prompt-gap: 0.4rem;
+  --mc-close-reason-min-w: 18rem;
+
+  /* new-issue form (002 US4) */
+  --mc-create-btn-fg: var(--mc-link-fg);
+  --mc-create-form-w: 34rem;
+  --mc-create-form-pad: 0.8rem;
+  --mc-create-form-gap: 0.6rem;
+
+  /* label add/remove (002 US5) */
+  --mc-label-remove-fg: var(--mc-muted-fg);
+  --mc-label-remove-hover-fg: var(--mc-status-error-fg);
+  --mc-label-add-fg: var(--mc-link-fg);
+
+  /* notice region — the shell-level outcome message (002 FR-009a) */
+  --mc-notice-pad-y: 0.4rem;
+  --mc-notice-pad-x: 0.7rem;
+  --mc-notice-gap: 0.5rem;
+  --mc-notice-accent-w: 3px;
+  --mc-notice-ok-bg: #e9f5ec;
+  --mc-notice-ok-accent: var(--mc-status-ok-fg);
+  --mc-notice-warn-bg: #fdf4e0;
+  --mc-notice-warn-accent: var(--mc-status-warn-fg);
+
   /* grid chrome */
   --mc-sort-caret-opacity: 0.55;
   --mc-filter-q-min-w: 16rem;

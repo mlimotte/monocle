@@ -3,6 +3,7 @@
    loopback (FR-027), and the UI state store round-trips. No port is bound."
   (:require [clojure.test :refer [deftest is testing]]
             [integrant.core :as ig]
+            [mlimotte.monocle.config]
             [mlimotte.monocle.system :as system]
             [mlimotte.monocle.web.kvstore :as kvstore]))
 
@@ -25,3 +26,12 @@
     (is (= 2 (kvstore/kv-update! state-store "k" inc)))
     (is (nil? (kvstore/kv-del! state-store "k")))
     (is (nil? (kvstore/kv-get state-store "k")))))
+
+(deftest the-write-path-gets-its-ceiling-from-config
+  ;; Principle II: the 64 KiB literal lives in config.clj and reaches the bd
+  ;; client through the graph, never by a namespace reaching for a global.
+  ;; Without it the length pre-check silently degrades to bd's own message,
+  ;; which quotes the whole rejected value back.
+  (is (pos-int? (get-in system/load-config [:beads/client :max-field-bytes])))
+  (is (= mlimotte.monocle.config/MAX_FIELD_BYTES
+         (get-in system/load-config [:beads/client :max-field-bytes]))))

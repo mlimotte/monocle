@@ -11,7 +11,8 @@
    between requestSubmit and showModal (rung d, UI bookkeeping). Workspaces
    display by LABEL — the canonical path is identity, not presentation
    (FR-015b) — with the path inspectable via title attributes."
-  (:require [cheshire.core :as cheshire]))
+  (:require [cheshire.core :as cheshire]
+            [mlimotte.monocle.web.editors :as editors]))
 
 (def ^:private add-sentinel "__add__")
 
@@ -52,6 +53,10 @@
      [:span.nav-brand "Monocle"]
      (when error [:span.nav-warning error])
      [:span.nav-spacer]
+     ;; FR-031: immediately left of the workspace selector, on every page.
+     ;; Offered only when the active workspace can actually be written to
+     ;; (FR-007) — a control that cannot work is worse than none.
+     (when (:reachable? active) (editors/create-control))
      ;; autocomplete=off: this select navigates on change, so the browser must
      ;; NOT restore the user's changed value onto a back/forward-restored page —
      ;; that pairs the OLD page with the NEW selection (ui-conventions.md §8)
@@ -66,7 +71,14 @@
               "data-on:change"
               (str "if(el.value==='" add-sentinel "'){el.value=" active-json
                    ";document.getElementById('add-ws-dialog').showModal()}"
-                   "else{el.form.requestSubmit()}")
+                   ;; Switching workspace navigates away and takes any open
+                   ;; editor's text with it, so it warns first (FR-008).
+                   ;; Declining also puts the select back to what this render
+                   ;; represents — leaving it showing a workspace the page is
+                   ;; not in would be the same lie bfcache restore causes.
+                   "else{" (editors/guarded-js "el.form.requestSubmit()"
+                                               (str "el.value=" active-json ";"))
+                   "}")
               ;; bfcache restore freezes the select at the value the user
               ;; changed it TO before navigating away; reset to this render's
               ;; value (server-inlined via cheshire, Principle VI)
