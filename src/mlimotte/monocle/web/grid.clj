@@ -24,16 +24,6 @@
             [mlimotte.monocle.beads.issue :as issue])
   (:import (java.net URLEncoder)))
 
-(defn norm-blank
-  "Trimmed non-empty string, or nil."
-  [s]
-  (not-empty (string/trim (str s))))
-
-(defn truncate
-  "`s` cut to `n` chars with an ellipsis."
-  [s n]
-  (let [s (str s)] (if (> (count s) n) (str (subs s 0 n) "…") s)))
-
 ;; ---------------------------------------------------------------------------
 ;; Issue-list cell renderers (US1) — the parts thread's flat grid did not have
 ;; ---------------------------------------------------------------------------
@@ -247,6 +237,15 @@
 ;; Table assembly
 ;; ---------------------------------------------------------------------------
 
+(defn grid-shell
+  "The #<grid-id> morph target wrapper — the ONE place that id/class/data-query
+   stamp is built. States with no table (no workspace, an error) wrap their own
+   body in it so morphs still land: a fragment whose id does not match the live
+   element silently no-ops (ui-conventions.md §3)."
+  [grid-id query & body]
+  (into [:div {:id grid-id :class "monocle-grid" :data-query (or query "?page=1")}]
+        body))
+
 (defn- col-header
   ;; sort-header-fn receives the whole column so it can use :th-attrs
   [{:keys [header sort-key th-attrs] :as col} params sort-header-fn]
@@ -272,7 +271,8 @@
            row-attrs empty-state]}]
   (let [sh (or sort-header (fn [col _] [:th (or (:th-attrs col) {}) (:header col)]))
         ra (or row-attrs (constantly nil))]
-    [:div {:id grid-id :class "monocle-grid" :data-query (or query "?page=1")}
+    (grid-shell
+     grid-id query
      toolbar
      pagination
      [:table
@@ -283,4 +283,4 @@
                (or empty-state "No issues match the current filter.")]]
          (for [row rows]
            [:tr (ra row)
-            (for [col columns] (read-cell col row))]))]]]))
+            (for [col columns] (read-cell col row))]))]])))

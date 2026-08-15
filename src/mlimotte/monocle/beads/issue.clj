@@ -39,6 +39,21 @@
                      dependency_type (assoc :relation dependency_type)))))
          rels)))
 
+(defn parse-comments
+  "`bd comments <id> --json` output → [{:id :author :text :created-at}].
+   Shape VERIFIED 2026-08-13 against bd 1.0.3 by creating a comment in a
+   scratch workspace (resolves research.md O1): objects carry id, issue_id,
+   author, text, created_at. `bd show --long` inlines the SAME objects under
+   `comments`, so this parses both."
+  [arr]
+  (mapv (fn [{:keys [id author text created_at]}]
+          (cond-> {}
+            id         (assoc :id id)
+            author     (assoc :author author)
+            text       (assoc :text text)
+            created_at (assoc :created-at (parse-instant created_at))))
+        arr))
+
 (def ^:private field-specs
   "bd JSON key → [monocle key, convert]. A convert returning nil drops the key."
   {:id                  [:id identity]
@@ -65,7 +80,10 @@
    :dependency_count    [:dependency-count identity]
    :dependent_count     [:dependent-count identity]
    :dependencies        [:dependencies parse-relations]
-   :dependents          [:dependents parse-relations]})
+   :dependents          [:dependents parse-relations]
+   ;; `bd show --long` inlines the whole comment array; an issue with none
+   ;; omits the key entirely, so the panel needs no second bd call
+   :comments            [:comments #(not-empty (parse-comments %))]})
 
 (defn parse-issue
   "One bd JSON issue object (keyword keys) → an issue map. Only keys bd
@@ -84,23 +102,11 @@
 
 (defn parse-show
   "`bd show <id> --long --json` output (an array of one) → one issue map,
-   nil when empty."
+   nil when empty. The map carries :comments when the issue has any — bd
+   inlines the full array (verified 2026-08-15 against bd 1.0.3: 32 comments
+   in, 32 out, identical to `bd comments`)."
   [arr]
   (some-> (first arr) parse-issue))
-
-(defn parse-comments
-  "`bd comments <id> --json` output → [{:id :author :text :created-at}].
-   Shape VERIFIED 2026-08-13 against bd 1.0.3 by creating a comment in a
-   scratch workspace (resolves research.md O1): objects carry id, issue_id,
-   author, text, created_at."
-  [arr]
-  (mapv (fn [{:keys [id author text created_at]}]
-          (cond-> {}
-            id         (assoc :id id)
-            author     (assoc :author author)
-            text       (assoc :text text)
-            created_at (assoc :created-at (parse-instant created_at))))
-        arr))
 
 (defn date-cell
   "The status-aware date (FR-002b/c): the most recent lifecycle event a row can

@@ -74,26 +74,48 @@
     (when created-at [:span {:title (str created-at)} " · " (fmt-inst created-at)])]
    [:pre.longform text]])
 
+(defn panel-shell
+  "The #issue-panel morph target wrapper — the ONE place that id/class/
+   data-query stamp is built, for every panel state including the ones callers
+   render themselves (an error body, an unreachable workspace). A fragment
+   whose id does not match the live element silently no-ops
+   (ui-conventions.md §3), so this stamp must never be hand-copied.
+   opts: :query the canonical query string, :class an extra state class."
+  [{:keys [query class]} & body]
+  (into [:aside {:id         "issue-panel"
+                 :class      (cond-> "issue-panel" class (str " " class))
+                 :data-query query}]
+        body))
+
+(defn panel-header
+  "The panel's header row: `title` plus the dismiss button when the panel is
+   dismissible (the standalone page passes no dismiss-js — it IS the page).
+   Callers rendering their own panel body (an error, an unreachable workspace)
+   use this so every panel state dismisses the same way."
+  [title dismiss-js]
+  (when (or title dismiss-js)
+    [:header.panel-header
+     title
+     (when dismiss-js
+       [:button#panel-dismiss.panel-dismiss
+        {:type "button" :title "Dismiss (Esc)" "data-on:click" dismiss-js} "✕"])]))
+
 (defn empty-panel
   "No issue open. The element stays in the DOM (it is the morph target) but is
    hidden by CSS so the list keeps the full width (FR-034)."
   [query]
-  [:aside {:id "issue-panel" :class "issue-panel panel-empty" :data-query query}
-   [:p.muted "Select a row to open an issue here."]])
+  (panel-shell {:query query :class "panel-empty"}
+               [:p.muted "Select a row to open an issue here."]))
 
 (defn not-found
   "FR-035: the id and the workspace, in the panel, with the list left usable."
   [ws id query dismiss-js]
-  [:aside {:id "issue-panel" :class "issue-panel" :data-query query}
-   [:header.panel-header
-    [:h3 "Not found"]
-    (when dismiss-js
-      [:button#panel-dismiss.panel-dismiss
-       {:type "button" :title "Dismiss (Esc)" "data-on:click" dismiss-js} "✕"])]
-   [:div.bd-error
-    [:p "No issue " [:code id] " in workspace "
-     [:strong (:label ws)] " " [:code (:path ws)] "."]
-    [:p.muted "It may have been deleted, or it belongs to another workspace."]]])
+  (panel-shell {:query query}
+               (panel-header [:h3 "Not found"] dismiss-js)
+               [:div.bd-error
+                [:p "No issue " [:code id] " in workspace "
+                 [:strong (:label ws)] " " [:code (:path ws)] "."]
+                [:p.muted "It may have been deleted, or it belongs to another workspace."]]))
 
 (defn render
   "The open-issue panel. opts:
@@ -109,7 +131,8 @@
                 description design acceptance notes estimated-minutes
                 created-by comment-count dependency-count dependent-count
                 dependencies dependents]} issue]
-    [:aside {:id "issue-panel" :class "issue-panel" :data-query query}
+    (panel-shell
+     {:query query}
      [:header.panel-header
       [:h3 [:code id]]
       ;; the full-page link and dismiss belong to the split view; the
@@ -153,4 +176,4 @@
      (when (seq comments)
        [:section.panel-comments
         [:h4 "Comments"]
-        [:ul (map comment-item comments)]])]))
+        [:ul (map comment-item comments)]]))))

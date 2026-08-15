@@ -220,3 +220,116 @@ the sender's filesystem path (harmless for a localhost single-user tool). The
 alternative — cookie-only workspace with pristine URLs — was the original shape and
 is what produced the bug; a `pageshow`-handler reload on bfcache restore was rejected
 as heavier (defeats the cache for every Back) and still racy for in-page fetches.
+
+## 2026-08-15 — A workspace the address names but cannot resolve is a state, not a fallback
+
+**Decision.** `?ws` is resolved against the *selectable* list — the registry plus the
+launch directory when it is unregistered (`workspace/selectable`), which is also
+exactly the list the nav selector renders. A `?ws` naming anything else resolves to
+nothing: both morph targets render an "Unknown workspace" state naming the path, and
+`/issue/:id` answers 404. Resolution never falls through to the session cookie when
+the address asked for something specific.
+
+**Why.** The 2026-08-13 entry above pinned the workspace in the URL so every history
+entry is self-describing. The fallback undid it for the one case that matters: remove
+a workspace from `local/monocle.json` (or open an old link) and `find-workspace`
+returned nil, so the request quietly used the *cookie's* workspace — the grid morphed
+to workspace B's issues while the nav and the address still said A. That is the same
+three-sources-disagree bug the pinning was written to kill, reachable by a different
+route. The selector had the mirror-image defect: it offered the unregistered launch
+directory but `select-workspace` rejected it, so an offered option did nothing.
+
+**Cost.** A stale bookmark now shows an error instead of *something*, and the user has
+to pick a workspace explicitly. Silently serving a different workspace's issues under
+the requested name was the alternative, and it is worse: nothing on screen reveals the
+substitution. Rejected too: 404ing the whole page (loses the nav, so there is no way
+to choose another workspace) and auto-registering the named path (a URL parameter must
+not write to the user-owned registry, FR-025).
+
+## 2026-08-15 — bd's argv and bd's prose both stop at the client boundary
+
+**Decision.** Every user-supplied id reaches bd only after a `--` terminator
+(`bd show --long --json -- <id>`) and is shape-checked by `client/valid-id?` first; a
+malformed id is a not-found, never a process. bd's own wording for an unknown id
+(`no issue found matching "x"`) is matched in `beads/client`, which returns
+`:kind :not-found`; render paths switch on the keyword.
+
+**Why.** Ids arrive from the query string and from `/issue/:id`, and cobra parses
+flags in any position, so `?issue=--db=/tmp/other.db` pointed bd at another database
+and `?issue=-h` returned help text that failed JSON parsing. `--` fixes the class of
+bug rather than the instance (verified against bd 1.0.3: `-h` after `--` is treated as
+an id). Keeping the stderr regex in `views` also violated Principle I.3 — a reworded
+bd message would have turned every missing issue into a red error box, and no test
+covered it because the classification lived in a render path.
+
+**Cost.** Two guards where one would nearly do, and `:kind :not-found` is now part of
+the client's contract that callers must handle. An allowlist alone was rejected (it
+must be widened whenever bd's id format grows, and a too-tight pattern silently 404s
+real issues); `--` alone was rejected as a single point of failure for a
+privilege-relevant boundary.
+
+## 2026-08-15 — The registry file is canonicalized on read and written atomically
+
+**Decision.** `read-registry` canonicalizes every stored `:path` the same way
+`validate-submission` canonicalizes a submitted one (`~` expanded, symlinks resolved,
+blank entries dropped); an unresolvable path is kept as written and reported
+unreachable. `add-workspace!` runs under a process-wide lock and `write-registry!`
+writes a sibling temp file that is then atomically renamed over the target.
+
+**Why.** The file is documented as user-owned and hand-editable, but only the *write*
+path canonicalized. A hand-written `~/projects/foo` was therefore permanently
+"(unreachable)", never matched a `ws=` parameter, and did not collide in the duplicate
+check — so adding the same directory through the dialog registered it twice, breaking
+FR-017. Separately, the read-modify-write had no lock (a double-clicked dialog loses an
+entry) and `spit` truncates in place: a crash mid-write leaves malformed JSON, which
+`read-registry` reports and `add-workspace!` then refuses to overwrite — a registry
+permanently stuck until repaired by hand.
+
+**Cost.** Reading the registry now does filesystem work per entry (`toRealPath` per
+workspace, per request) — measured in microseconds against a handful of entries, and
+reachability was already being re-derived on every read by design. The lock serializes
+a mutation that happens at human speed. Rejected: canonicalizing by rewriting the file
+on read (reading must never mutate a file the user owns, and it would fight their
+formatting).
+
+## 2026-08-15 — The panel reads comments from the show payload, not a second bd call
+
+**Decision.** `bd show --long --json` inlines the issue's full `comments` array, so
+`issue/parse-show` parses it and `issue-panel` renders from that. Opening a panel costs
+ONE bd fork. `client/comments` stays, unused by the app, as the oracle an
+`^:integration` test compares the inlined array against.
+
+**Why.** Every row click forked bd twice — `show` then `comments` — and the second call
+returned exactly what the first already contained. Measured against bd 1.0.3 with 32
+comments on one issue: `show` returned all 32, byte-identical to `bd comments`. That
+also resolves research.md O1, which had the populated comment shape marked unverified.
+On the full page the two morph targets' bd calls now overlap (the panel renders in a
+future while the grid runs), so a deep link is one round trip deep instead of three.
+
+**Cost.** The panel's comment list is now only as complete as bd's inlining. If a
+future bd truncates or drops `comments` from `show`, the panel would quietly show fewer
+comments — which is why `client/comments` was kept and the integration test asserts the
+two agree: that test fails loudly instead. Rejected: skipping the second call only when
+a `comment_count` field says zero — bd 1.0.3 does not emit `comment_count` at all, and
+an absent `comments` key already means none.
+
+## 2026-08-15 — A second `bin/monocle` hands its directory to the running server via ?ws
+
+**Decision.** When `bin/monocle` finds a server already healthy, it opens
+`/?ws=<percent-encoded canonical launch dir>` instead of a bare `/` — but only when
+that directory is itself a Beads workspace. `LAUNCH_DIR` is now `pwd -P`, the physical
+path, because the server identifies a workspace by its canonical path.
+
+**Why.** FR-018 forbids starting a second server and FR-019 wants the invocation
+directory to be the workspace; the already-running branch honored the first and
+silently dropped the second, so `cd ~/projects/other && bin/monocle` opened whatever
+project the *first* invocation had started in. `?ws` is exactly the pin the 2026-08-13
+entry introduced, so the launcher can now express "this directory" to a process it did
+not start.
+
+**Cost.** If the directory is not registered with the running server, the page shows
+the "Unknown workspace" state naming the path (with the add hint) rather than issues —
+honest, and one click from fixed. Rejected: having the launcher POST to
+`/workspace/add`, which would let a shell command write to the user-owned registry
+(FR-025 keeps that a deliberate UI action); and restarting the server against the new
+directory, which FR-018 forbids and would discard the other project's session.

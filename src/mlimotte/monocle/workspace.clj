@@ -11,7 +11,8 @@
   (:require [cheshire.core :as json]
             [clojure.java.io :as io]
             [clojure.string :as string])
-  (:import (java.nio.file LinkOption Paths)))
+  (:import (java.nio.file CopyOption Files LinkOption Paths StandardCopyOption)
+           (java.nio.file.attribute FileAttribute)))
 
 (defn expand-home
   "Replace a leading `~` with the user's home directory — Java does not."
@@ -88,6 +89,21 @@
       [])
     []))
 
+(defn- registry-entry
+  "One stored entry as a workspace map. The file is user-owned and hand-edited,
+   so its paths are canonicalized exactly like a submitted one (FR-015a) — a
+   `~/x` or relative entry must be reachable, match a ?ws param, and collide in
+   the duplicate check. A path that cannot be resolved is kept as written and
+   reported unreachable; a blank one is dropped (it would resolve to the server's
+   own directory)."
+  [{:keys [path label]}]
+  (when-not (string/blank? (str path))
+    (let [p (or (try (canonicalize path) (catch Exception _ nil))
+                (expand-home (str path)))]
+      {:path       p
+       :label      (or label (default-label p))
+       :reachable? (beads-workspace? p)})))
+
 (defn read-registry
   "Read the workspace list. `registry` is the component config
    {:file path :default-workspace dir}. Returns {:workspaces [...] :error s?}
@@ -102,28 +118,40 @@
         malformed (::malformed parsed)
         entries   (when (and parsed (not malformed))
                     (:workspaces parsed))
-        workspaces (if (seq entries)
-                     (mapv (fn [{:keys [path label]}]
-                             {:path  path
-                              :label (or label (default-label path))})
-                           entries)
-                     (launch-dir-workspaces default-workspace))]
-    (cond-> {:workspaces (mapv #(assoc % :reachable? (beads-workspace? (:path %)))
-                               workspaces)}
+        stored    (into [] (keep registry-entry) entries)]
+    (cond-> {:workspaces (if (seq stored)
+                           stored
+                           (into [] (keep registry-entry)
+                                 (launch-dir-workspaces default-workspace)))}
       malformed (assoc :error (str file " could not be read: " malformed)))))
 
 (defn find-workspace
-  "The registered workspace whose canonical :path equals `path`, or nil."
-  [{:keys [workspaces]} path]
+  "The workspace in `workspaces` whose canonical :path equals `path`, or nil."
+  [workspaces path]
   (first (filter #(= path (:path %)) workspaces)))
 
 (defn- write-registry!
   "Write `workspaces` ({:path :label} maps, order preserved — it is the
-   selector order) to the registry file."
+   selector order) to the registry file. The bytes land in a sibling temp file
+   that is then moved into place: a crash mid-write must never leave a
+   truncated file, which `read-registry` reports as malformed and
+   `add-workspace!` then refuses to write over — a permanently stuck registry."
   [file workspaces]
   (io/make-parents file)
-  (spit file (json/generate-string {:version 1 :workspaces workspaces}
-                                   {:pretty true})))
+  (let [target (.toPath (io/file file))
+        dir    (or (.getParent target) (.toPath (io/file ".")))
+        tmp    (Files/createTempFile dir ".monocle" ".json" (make-array FileAttribute 0))]
+    (spit (.toFile tmp) (json/generate-string {:version 1 :workspaces workspaces}
+                                              {:pretty true}))
+    (Files/move tmp target
+                (into-array CopyOption [StandardCopyOption/REPLACE_EXISTING
+                                        StandardCopyOption/ATOMIC_MOVE]))))
+
+(defonce ^:private registry-lock
+  ;; The read-modify-write below is not atomic on its own: two concurrent adds
+  ;; would both read N entries and both write N+1, losing one. defonce so a
+  ;; namespace reload cannot swap the monitor mid-write.
+  (Object.))
 
 (defn add-workspace!
   "Validate `input` and persist it to the registry (FR-015) — the ONLY
@@ -133,23 +161,24 @@
    EXISTING entry is returned to be selected instead (FR-017). A malformed
    registry file is never overwritten."
   [{:keys [file] :as registry-cfg} input]
-  (let [{:keys [workspaces error]} (read-registry registry-cfg)]
-    (if error
-      {:ok? false :check :config
-       :message (str "Not saved — fix or remove the config file first. " error)}
-      (let [v (validate-submission workspaces input)]
-        (cond
-          (:ok? v)
-          (do (write-registry! file (conj (mapv #(select-keys % [:path :label]) workspaces)
-                                          (select-keys v [:path :label])))
-              (assoc v :added? true))
+  (locking registry-lock
+    (let [{:keys [workspaces error]} (read-registry registry-cfg)]
+      (if error
+        {:ok? false :check :config
+         :message (str "Not saved — fix or remove the config file first. " error)}
+        (let [v (validate-submission workspaces input)]
+          (cond
+            (:ok? v)
+            (do (write-registry! file (conj (mapv #(select-keys % [:path :label]) workspaces)
+                                            (select-keys v [:path :label])))
+                (assoc v :added? true))
 
-          (= :duplicate (:check v))
-          (-> (:existing v)
-              (select-keys [:path :label])
-              (assoc :ok? true :added? false :message (:message v)))
+            (= :duplicate (:check v))
+            (-> (:existing v)
+                (select-keys [:path :label])
+                (assoc :ok? true :added? false :message (:message v)))
 
-          :else v)))))
+            :else v))))))
 
 (defn launch-workspace
   "The workspace of the launch directory (FR-011), or nil when that directory
@@ -157,3 +186,16 @@
   [{:keys [default-workspace]}]
   (some-> (first (launch-dir-workspaces default-workspace))
           (assoc :reachable? true)))
+
+(defn selectable
+  "Every workspace that may be NAMED — by the ?ws param, the session cookie, or
+   a select POST: the registry's, plus the launch workspace when it is not
+   registered (FR-011). The selector renders this same list, so everything
+   offered can also be chosen; a workspace shown but rejected on resolution
+   leaves the nav, the URL, and the grid disagreeing about which workspace is
+   in view (docs/decisions.md 2026-08-13)."
+  [registry-cfg {:keys [workspaces]}]
+  (if-let [launch (launch-workspace registry-cfg)]
+    (cond-> workspaces
+      (not (find-workspace workspaces (:path launch))) (conj launch))
+    workspaces))

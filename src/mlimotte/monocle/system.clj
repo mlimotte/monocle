@@ -55,12 +55,16 @@
 
 (defmethod ig/init-key :beads/client [_ client]
   ;; Log bd --version once so version drift is diagnosable (research.md O2).
-  (let [v (beads.client/version client)]
-    (log/log! {:level (if (:ok? v) :info :warn)
-               :data  (merge {:msg "bd version"}
-                             (if (:ok? v)
-                               {:version (string/trim (:out v))}
-                               (select-keys v [:kind :stderr])))}))
+  ;; Off the init path: it is a diagnostic, and a bd stalled on a dolt lock
+  ;; would otherwise hold the whole graph — and the server bind — for the full
+  ;; timeout.
+  (future
+    (let [v (beads.client/version client)]
+      (log/log! {:level (if (:ok? v) :info :warn)
+                 :data  (merge {:msg "bd version"}
+                               (if (:ok? v)
+                                 {:version (string/trim (:out v))}
+                                 (select-keys v [:kind :stderr])))})))
   client)
 
 (defmethod ig/init-key :workspace/registry [_ registry]

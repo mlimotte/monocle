@@ -16,7 +16,7 @@
 
 (def ^:private repo-dir (System/getProperty "user.dir"))
 
-(defn- scratch-ws
+(defn- scratch-ws!
   "A real Beads workspace under the temp dir, initialized once and reused.
    The name must NOT share the repo's issue-id prefix."
   []
@@ -30,7 +30,7 @@
 (deftest ^:integration workspace-selected-by-dir
   (testing "two :dir values → two different workspaces' issues (research.md M1)"
     (let [here    (client/run c repo-dir ["list" "--all" "--json" "-n" "5"])
-          scratch (client/run c (scratch-ws) ["list" "--all" "--json" "-n" "5"])
+          scratch (client/run c (scratch-ws!) ["list" "--all" "--json" "-n" "5"])
           ids     (fn [r] (set (map :id (:out r))))]
       (is (:ok? here))
       (is (:ok? scratch))
@@ -65,7 +65,7 @@
 (deftest ^:integration comment-shape-matches-the-verified-contract
   ;; resolves research.md O1: create a real comment, read it back, prove the
   ;; field names parse-comments depends on
-  (let [dir (scratch-ws)
+  (let [dir (scratch-ws!)
         _   (when (empty? (:out (client/run c dir ["list" "--all" "--json" "-n" "1"])))
               (client/run c dir ["create" "--title=itest issue" "--type=task" "--priority=2"]
                           :json? false))
@@ -78,7 +78,13 @@
       (is (seq parsed))
       (is (string? (:author probe)))
       (is (string? (:text probe)))
-      (is (instance? java.time.Instant (:created-at probe))))))
+      (is (instance? java.time.Instant (:created-at probe))))
+    (testing "and `bd show --long` inlines that SAME array — the panel reads it
+              from there and never forks a second time"
+      (let [shown (issue/parse-show (:out (client/show-issue c dir id)))]
+        (is (= (issue/parse-comments (:out res)) (:comments shown))
+            "every comment, in order — if this fails the panel is showing a
+             truncated list and issue-panel must call client/comments again")))))
 
 (deftest ^:integration show-long-provides-what-list-cannot
   ;; --long is mandatory: without it bd omits acceptance_criteria, labels,

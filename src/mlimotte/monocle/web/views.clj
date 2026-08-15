@@ -24,8 +24,7 @@
             [mlimotte.monocle.web.grid :as grid]
             [mlimotte.monocle.web.issue-panel :as panel]
             [mlimotte.monocle.web.nav :as nav]
-            [mlimotte.monocle.workspace :as workspace]
-            [taoensso.telemere :as log]))
+            [mlimotte.monocle.workspace :as workspace]))
 
 (def ^:private pico-cdn
   "https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.classless.min.css")
@@ -48,7 +47,13 @@
       [:script {:type "module" :src assets/datastar-cdn}]
       [:script {:src (assets/asset-href "/js/monocle.js") :defer true}]]
      [:body.monocle-shell
-      [:main body]]])))
+      [:main
+       ;; The document's only h1. Visually hidden by design: the nav brand is
+       ;; the visual anchor and the pages carry no printed title — but a page
+       ;; with no h1 starts its heading outline at the panel's h3, which is
+       ;; what a screen reader navigates by.
+       [:h1.visually-hidden title]
+       body]]])))
 
 (defn render-html
   "Ring response wrapping `body` in the page shell."
@@ -61,16 +66,32 @@
 ;; View params — the query-string surface shared by / and /grid
 ;; ---------------------------------------------------------------------------
 
+(def filter-params
+  "Every user-visible filter: its query param, its ONE signal (Principle IV —
+   the signal set never grows with the data), and the prefix the active-filter
+   line shows it under. THE source for the toolbar's signals, the clear action
+   (FR-023), and that line: a filter added here reaches all three, and none of
+   them can drift out of step with another."
+  [{:param :q        :signal "gq"        :label "title/id~"}
+   {:param :status   :signal "gstatus"   :label "status="}
+   {:param :type     :signal "gtype"     :label "type="}
+   {:param :priority :signal "gpriority" :label "priority="}
+   {:param :assignee :signal "gassignee" :label "assignee="}
+   {:param :label    :signal "glabel"    :label "label(all)="}])
+
+(def ^:private signal-of
+  (into {} (map (juxt :param :signal)) filter-params))
+
 (def extra-filters
-  "Grid filters beyond the engine's q/status/sort/dir/page, plus the open
-   issue: {:param query-param :signal signal-name}. One fixed signal each —
-   the signal set never grows with the data (Principle IV)."
-  [{:param :type     :signal "gtype"}
-   {:param :priority :signal "gpriority"}
-   {:param :assignee :signal "gassignee"}
-   {:param :label    :signal "glabel"}
-   {:param :issue    :signal "gissue"}
-   {:param :ws       :signal "gws"}])
+  "What the grid engine threads through every fetch beyond its OWN q/status/
+   sort/dir/page: each remaining filter, plus the open issue and the workspace
+   pin. Those two ride the same query string but are NOT filters — clearing
+   filters must not close the issue or unpin the workspace."
+  (-> (into [] (comp (remove (comp #{:q :status} :param))
+                     (map #(select-keys % [:param :signal])))
+            filter-params)
+      (conj {:param :issue :signal "gissue"}
+            {:param :ws    :signal "gws"})))
 
 (defn view-params
   "Parse the shared view params (contracts/http-routes.md) from a request.
@@ -92,24 +113,27 @@
 
 (def ^:private ws-cookie "monocle-ws")
 
-(defn active-workspace
-  "Resolve the active workspace: the ?ws param when it names a REGISTERED
-   workspace (never an arbitrary path — ws becomes bd's working directory),
-   else the session cookie (FR-010), else the launch directory when it is a
-   workspace (FR-011), else nil."
-  [registry-cfg registry params req]
-  (or (some->> (:ws params) (workspace/find-workspace registry))
-      (some->> (get-in req [:cookies ws-cookie :value])
-               (workspace/find-workspace registry))
-      (workspace/launch-workspace registry-cfg)))
+(defn resolve-workspace
+  "Resolve the workspace for a request against `selectable` (the list the
+   selector also renders — never an arbitrary path, since it becomes bd's
+   working directory).
 
-(defn- nav-workspaces
-  "The selector's list: the registry's workspaces, plus the active one when it
-   is not registered (e.g. an unregistered launch directory)."
-  [registry active]
-  (if (and active (not (workspace/find-workspace registry (:path active))))
-    (conj (:workspaces registry) active)
-    (:workspaces registry)))
+   A ?ws param wins: the address pins the workspace, so a fetch from a
+   back/forward-restored page stays in that page's workspace (docs/decisions.md
+   2026-08-13). A ?ws naming something NOT selectable resolves to nothing —
+   never silently to the session's workspace, which would serve one workspace's
+   issues under another's name in the nav and the address. Otherwise the
+   session cookie (FR-010), else the launch directory (FR-011), else nil.
+
+   Returns {:ws w} or {:unknown-ws path}."
+  [selectable registry-cfg params req]
+  (if-let [named (:ws params)]
+    (if-let [w (workspace/find-workspace selectable named)]
+      {:ws w}
+      {:unknown-ws named})
+    {:ws (or (some->> (get-in req [:cookies ws-cookie :value])
+                      (workspace/find-workspace selectable))
+             (workspace/launch-workspace registry-cfg))}))
 
 ;; ---------------------------------------------------------------------------
 ;; The issue grid — the #issue-grid morph target (shared renderer)
@@ -189,16 +213,19 @@
    "data-class:selected" (str "$gissue===" (cheshire/generate-string (:id row)))
    "data-on:click" (open-issue-js (:id row))})
 
-(defn- grid-shell
-  "The #issue-grid element for non-table states (no workspace, bd failure) —
-   same id and data-query stamp as the real grid, so morphs still land."
+(def ^:private grid-id "issue-grid")
+
+(defn- issue-grid-shell
+  "The #issue-grid morph target for the states with no table (no workspace, an
+   unreachable one, a bd failure). Same stamp as the real grid — it IS the
+   grid's stamp (grid/grid-shell) — so morphs still land."
   [query & body]
-  [:div {:id "issue-grid" :class "monocle-grid" :data-query (or query "?page=1")}
-   body])
+  (apply grid/grid-shell grid-id query body))
 
 (defn- bd-error
   "The FR-005 error state: what failed and its stderr, inside the morph target.
-   Never an empty table."
+   Never an empty table. The grid and the panel show the SAME block for the
+   same failure — one condition must not get two diagnoses on one screen."
   [ws res]
   [:div.bd-error
    [:p [:strong "bd failed"] " for " [:code (:path ws)]]
@@ -208,15 +235,37 @@
                (str "Timed out after " (:timeout-ms res) "ms — process killed."))
              (str "failure: " (:kind res)))]])
 
+(defn- unreachable-error
+  "FR-012: the workspace is gone or is no longer a Beads workspace. Re-derived
+   on every read, never cached."
+  [ws]
+  [:div.bd-error
+   [:p [:strong "Workspace unreachable"] ": " [:code (:path ws)]]
+   [:p "The directory is missing or contains no " [:code ".beads/"]
+    " — pick another workspace above."]])
+
+(defn- unknown-ws-error
+  "The address names a workspace that is not selectable. Said plainly instead
+   of quietly serving a different workspace's issues under this name."
+  [path]
+  [:div.bd-error
+   [:p [:strong "Unknown workspace"] ": " [:code path]]
+   [:p "This address names a workspace that is not registered here. Pick one "
+    "above, or add it with the selector's " [:strong "＋ Add workspace…"] " option."]])
+
 (defn- filters-active?
   "True when any user-visible filter narrows the set beyond the default."
   [params]
-  (boolean (some params [:q :status :type :priority :assignee :label])))
+  (boolean (some params (map :param filter-params))))
 
 (def ^:private clear-filters-js
-  "One action clears every filter (FR-023): reset the filter signals and
-   refetch from page 1."
-  (grid/fetch-js "/" "$gq='';$gstatus='';$gtype='';$gpriority='';$gassignee='';$glabel='';$gpage=1;"
+  "One action clears every filter (FR-023): reset every filter signal — and
+   only those, so the open issue and the workspace pin survive — then refetch
+   from page 1."
+  (grid/fetch-js "/"
+                 (str (apply str (for [{:keys [signal]} filter-params]
+                                   (str "$" signal "='';")))
+                      "$gpage=1;")
                  extra-filters))
 
 (defn- clear-filters-link []
@@ -249,19 +298,19 @@
    captions and stays one line tall."
   [params all-issues match-count]
   (let [opt     (fn [label-txt vs] (cons ["" label-txt] (map #(vector % %) vs)))
-        selects [{:param :status :signal "gstatus"
+        selects [{:param :status :signal (signal-of :status)
                   :title "bd's default set: everything except closed"
                   :options status-options}
-                 {:param :type :signal "gtype"
+                 {:param :type :signal (signal-of :type)
                   :options (opt "Type" (sort (distinct (keep :type all-issues))))}
-                 {:param :priority :signal "gpriority"
+                 {:param :priority :signal (signal-of :priority)
                   :title "P0 is highest"
                   :options (cons ["" "Priority"]
                                  (map #(vector (str %) (str "P" % (when (zero? %) " (highest)")))
                                       (range 5)))}
-                 {:param :assignee :signal "gassignee"
+                 {:param :assignee :signal (signal-of :assignee)
                   :options (opt "Assignee" (sort (distinct (keep :assignee all-issues))))}
-                 {:param :label :signal "glabel"
+                 {:param :label :signal (signal-of :label)
                   ;; FR-024c: bd --label is AND / must-have — said here and in
                   ;; the active-filters line ("label(all)=")
                   :title "must have the selected label (bd --label semantics)"
@@ -274,37 +323,37 @@
      (when (filters-active? params)
        [:p.active-filters
         [:span.muted "Active filters: "]
-        (->> [[:q "title/id~"] [:status "status="] [:type "type="]
-              [:priority "priority="] [:assignee "assignee="] [:label "label(all)="]]
-             (keep (fn [[k label]] (when-let [v (get params k)] (str label v))))
+        (->> filter-params
+             (keep (fn [{:keys [param label]}]
+                     (when-let [v (get params param)] (str label v))))
              (string/join ", "))
         (str " — " match-count (if (= 1 match-count) " match · " " matches · "))
         (clear-filters-link)])]))
 
 (defn issue-grid
-  "Render the #issue-grid morph target for one workspace + params: fetch the
-   workspace's FULL set (the tree requires it — FR-024a), assemble, filter,
-   sort, page, render. bd failures render an error state inside the target
-   (FR-005), never an empty table."
-  [{:keys [beads-client page-size]} ws params]
+  "Render the #issue-grid morph target for one resolved workspace + params:
+   fetch the workspace's FULL set (the tree requires it — FR-024a), assemble,
+   filter, sort, page, render. bd failures render an error state inside the
+   target (FR-005), never an empty table. `wsr` is the resolution map from
+   `resolve-workspace` ({:ws w} or {:unknown-ws path})."
+  [{:keys [page-size] bd :beads/client} {:keys [ws unknown-ws]} params]
   (let [query (grid/query-string params extra-filters)]
     (cond
+      unknown-ws
+      (issue-grid-shell query (unknown-ws-error unknown-ws))
+
       (not ws)
-      (grid-shell query [:p.muted "Choose a workspace using the selector above."])
+      (issue-grid-shell query [:p.muted "Choose a workspace using the selector above."])
 
       ;; FR-012: unreachable — re-derived on every read, never cached. The nav
       ;; sits outside this target, so other workspaces remain selectable.
       (not (:reachable? ws))
-      (grid-shell query
-                  [:div.bd-error
-                   [:p [:strong "Workspace unreachable"] ": " [:code (:path ws)]]
-                   [:p "The directory is missing or contains no " [:code ".beads/"]
-                    " — pick another workspace above."]])
+      (issue-grid-shell query (unreachable-error ws))
 
       :else
-      (let [res (client/list-issues beads-client (:path ws))]
+      (let [res (client/list-issues bd (:path ws))]
         (if-not (:ok? res)
-          (grid-shell query (bd-error ws res))
+          (issue-grid-shell query (bd-error ws res))
           (let [now        (jt/instant)
                 parsed     (issue/parse-list (:out res))
                 roots      (-> parsed
@@ -315,7 +364,7 @@
                 rows       (tree/flatten-tree page-roots)
                 base       "/"]
             (grid/render-grid
-             {:grid-id     "issue-grid"
+             {:grid-id     grid-id
               :columns     (issue-columns now ws)
               :rows        rows
               :params      params
@@ -340,67 +389,94 @@
 ;; The issue panel — the #issue-panel morph target (shared renderer)
 ;; ---------------------------------------------------------------------------
 
+(defn- panel-state
+  "A workspace-level state in the panel: the shared error block under a header
+   that still dismisses. The block is the one the grid shows for the same
+   condition — the panel must not diagnose it differently."
+  [query dismiss body]
+  (panel/panel-shell {:query query}
+                     (panel/panel-header nil dismiss)
+                     body))
+
 (defn issue-panel
   "Render the #issue-panel morph target: empty when no issue is open, the full
-   detail otherwise — re-read from bd on EVERY request (FR-036). `standalone?`
-   drops the panel chrome (dismiss, open-full-page) for the /issue/:id page.
+   detail otherwise — re-read from bd on EVERY request (FR-036). Workspace
+   states (unknown, unreachable) are rendered HERE too: the panel runs bd in
+   the same directory the grid does, so it must refuse under the same
+   conditions. `standalone?` drops the panel chrome (dismiss, open-full-page)
+   for the /issue/:id page. `wsr` is the map from `resolve-workspace`.
    Returns {:element hiccup :found? bool}."
-  [{:keys [beads-client]} ws params & {:keys [standalone?]}]
+  [{bd :beads/client} {:keys [ws unknown-ws]} params & {:keys [standalone?]}]
   (let [query   (or (grid/query-string params extra-filters) "?page=1")
         id      (:issue params)
         open    (when-not standalone? open-issue-js)
         dismiss (when-not standalone? dismiss-js)]
     (cond
-      (or (nil? ws) (nil? id))
+      ;; nothing open: the placeholder, whatever the workspace state — the grid
+      ;; beside it already names the problem
+      (nil? id)
       {:element (panel/empty-panel query) :found? true}
 
+      unknown-ws
+      {:element (panel-state query dismiss (unknown-ws-error unknown-ws))
+       :found?  false}
+
+      (nil? ws)
+      {:element (panel/empty-panel query) :found? true}
+
+      ;; FR-012, the same guard the grid applies: without it bd spawns inside a
+      ;; missing directory and the panel shows a raw spawn error beside the
+      ;; grid's friendly one
+      (not (:reachable? ws))
+      {:element (panel-state query dismiss (unreachable-error ws))
+       :found?  false}
+
       :else
-      (let [res (client/show-issue beads-client (:path ws) id)]
+      (let [res (client/show-issue bd (:path ws) id)]
         (cond
           (:ok? res)
           (if-let [parsed (issue/parse-show (:out res))]
-            (let [cres     (client/comments beads-client (:path ws) id)
-                  comments (if (:ok? cres)
-                             (issue/parse-comments (:out cres))
-                             (do (log/log! {:level :warn
-                                            :data  {:msg "bd comments failed"
-                                                    :id id :kind (:kind cres)}})
-                                 []))]
-              {:element (panel/render {:ws ws :issue parsed :comments comments
-                                       :query query :open-js open
-                                       :dismiss-js dismiss})
-               :found? true})
+            ;; comments ride along in the show payload — opening a panel costs
+            ;; ONE bd fork, not two
+            {:element (panel/render {:ws ws :issue parsed
+                                     :comments (:comments parsed)
+                                     :query query :open-js open
+                                     :dismiss-js dismiss})
+             :found?  true}
             {:element (panel/not-found ws id query dismiss) :found? false})
 
-          ;; bd exits 1 with this stderr for an unknown id — a not-found state,
-          ;; not an error state (FR-035)
-          (and (= :exit (:kind res))
-               (re-find #"no issues? found" (str (:stderr res))))
+          ;; an unknown id is a not-found state, not an error state (FR-035) —
+          ;; classified by the client, which owns bd's output format
+          (= :not-found (:kind res))
           {:element (panel/not-found ws id query dismiss) :found? false}
 
           :else
-          {:element [:aside {:id "issue-panel" :class "issue-panel" :data-query query}
-                     (bd-error ws res)]
-           :found? false})))))
+          {:element (panel-state query dismiss (bd-error ws res))
+           :found?  false})))))
 
 ;; ---------------------------------------------------------------------------
 ;; Handlers
 ;; ---------------------------------------------------------------------------
 
 (defn- resolve-request
-  "params + active workspace for a request. The RESOLVED workspace is stamped
-   back into :ws, so the canonical query string and the gws signal seed always
-   carry it — every history entry pins its workspace, and a fetch issued from
-   a back/forward-restored page stays in that page's workspace instead of
-   silently following the session cookie (docs/decisions.md 2026-08-13)."
+  "params, the selectable workspace list, and the resolved workspace for a
+   request. The RESOLVED workspace is stamped back into :ws, so the canonical
+   query string and the gws signal seed always carry it — every history entry
+   pins its workspace, and a fetch issued from a back/forward-restored page
+   stays in that page's workspace instead of silently following the session
+   cookie (docs/decisions.md 2026-08-13). An unresolvable ?ws is left in the
+   params as submitted: the address keeps saying what was asked for."
   [ctx req]
-  (let [params   (view-params req)
-        reg-cfg  (:workspace/registry ctx)
-        registry (workspace/read-registry reg-cfg)
-        ws       (active-workspace reg-cfg registry params req)]
-    {:params   (cond-> params ws (assoc :ws (:path ws)))
-     :registry registry
-     :ws       ws}))
+  (let [params     (view-params req)
+        reg-cfg    (:workspace/registry ctx)
+        registry   (workspace/read-registry reg-cfg)
+        selectable (workspace/selectable reg-cfg registry)
+        {:keys [ws unknown-ws]} (resolve-workspace selectable reg-cfg params req)]
+    {:params     (cond-> params ws (assoc :ws (:path ws)))
+     :registry   registry
+     :selectable selectable
+     :ws         ws
+     :unknown-ws unknown-ws}))
 
 (defn list-page
   "GET / — the full list page: nav + shell owning the view-state signals, with
@@ -409,9 +485,13 @@
    its fragment endpoint returns. `nav-opts` threads add-workspace feedback
    back into the nav form."
   [ctx req & [nav-opts]]
-  (let [{:keys [params registry ws]} (resolve-request ctx req)]
+  (let [{:keys [params registry selectable ws] :as resolved} (resolve-request ctx req)
+        ;; A deep link renders both targets, and each shells out to bd. They
+        ;; share nothing, so the panel's call overlaps the grid's instead of
+        ;; queueing behind it; with no issue open the panel does no I/O at all.
+        panel (future (issue-panel ctx resolved params))]
     (render-html "Monocle"
-                 (nav/top-nav (nav-workspaces registry ws) ws
+                 (nav/top-nav selectable ws
                               (merge {:error (:error registry)} nav-opts))
                  (grid/view-shell
                   {:grid-url       (grid/grid-url "/")
@@ -425,34 +505,34 @@
                   [:span#busy.busy-indicator
                    {"data-class:loading" "$fetching"} "loading…"]
                   [:div.issue-split
-                   (issue-grid ctx ws params)
-                   (:element (issue-panel ctx ws params))]))))
+                   (issue-grid ctx resolved params)
+                   (:element @panel)]))))
 
 (defn grid-fragment
   "GET /grid — the #issue-grid fragment ONLY. No data-signals here: the
    view-state signals live on the shell, outside the morph target."
   [ctx req]
-  (let [{:keys [params ws]} (resolve-request ctx req)]
-    (datastar/html-fragment (issue-grid ctx ws params))))
+  (let [{:keys [params] :as resolved} (resolve-request ctx req)]
+    (datastar/html-fragment (issue-grid ctx resolved params))))
 
 (defn panel-fragment
   "GET /panel — the #issue-panel fragment ONLY (FR-028): a row activation
    fetches this and morphs the panel, never the list."
   [ctx req]
-  (let [{:keys [params ws]} (resolve-request ctx req)]
-    (datastar/html-fragment (:element (issue-panel ctx ws params)))))
+  (let [{:keys [params] :as resolved} (resolve-request ctx req)]
+    (datastar/html-fragment (:element (issue-panel ctx resolved params)))))
 
 (defn issue-page
   "GET /issue/:id — the standalone full page for one issue (FR-032), target of
    every row's real link (FR-038). 404 with the same not-found body when the
    id is absent from the active workspace."
   [ctx req]
-  (let [{:keys [params registry ws]} (resolve-request ctx req)
+  (let [{:keys [params registry selectable ws] :as resolved} (resolve-request ctx req)
         id     (get-in req [:path-params :id])
         params (assoc params :issue id)
-        {:keys [element found?]} (issue-panel ctx ws params :standalone? true)]
+        {:keys [element found?]} (issue-panel ctx resolved params :standalone? true)]
     (-> (render-html (or id "Monocle")
-                     (nav/top-nav (nav-workspaces registry ws) ws
+                     (nav/top-nav selectable ws
                                   {:error (:error registry)})
                      [:div.issue-standalone element])
         (assoc :status (if found? 200 404)))))
@@ -461,12 +541,15 @@
   "POST /workspace/select — set the session's active workspace (FR-009/010)
    and redirect to a bare `/`: a fresh page with NO query params, so a filter
    active in the previous workspace is cleared rather than silently applied to
-   the new one (US4 scenario 4). Only a registered workspace is accepted —
-   the value becomes bd's working directory."
+   the new one (US4 scenario 4). Only a SELECTABLE workspace is accepted — the
+   value becomes bd's working directory — and that is the same list the
+   selector renders, so every option it offers can actually be chosen
+   (including an unregistered launch directory, FR-011)."
   [ctx req]
   (let [path     (get-in req [:form-params "ws"])
-        registry (workspace/read-registry (:workspace/registry ctx))]
-    (if (workspace/find-workspace registry path)
+        reg-cfg  (:workspace/registry ctx)
+        registry (workspace/read-registry reg-cfg)]
+    (if (workspace/find-workspace (workspace/selectable reg-cfg registry) path)
       {:status  303
        :headers {"Location" "/"}
        :cookies {ws-cookie {:value path :path "/" :http-only true :same-site :lax}}}

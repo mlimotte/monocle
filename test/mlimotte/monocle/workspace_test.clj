@@ -1,4 +1,6 @@
 (ns mlimotte.monocle.workspace-test
+  "The workspace registry: canonical identity for submitted AND stored paths,
+   the list a request may name, and the write path's durability."
   (:require [cheshire.core :as json]
             [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
@@ -69,6 +71,67 @@
         reg (workspace/read-registry {:file f :default-workspace dir})]
     (is (= [(workspace/canonicalize dir)] (map :path (:workspaces reg))))
     (is (not (.exists (io/file f))) "reading never creates the file")))
+
+(def ^:private no-launch-dir
+  "A :default-workspace that is not a Beads workspace, so the launch-directory
+   fallback contributes nothing to the assertions."
+  "/nonexistent/monocle-test-launch")
+
+(deftest stored-paths-are-canonicalized-on-read
+  ;; The file is user-owned and hand-edited, so its spellings must resolve the
+  ;; same way a submitted path does: otherwise `~/x` is permanently
+  ;; "(unreachable)", never matches a ?ws param, and can be registered twice.
+  (let [dir (temp-workspace!)
+        f   (str dir "/reg.json")]
+    (spit f (json/generate-string
+             {:version 1 :workspaces [{:path (str dir "/./") :label "sloppy"}
+                                      {:path "   " :label "blank"}]}))
+    (let [{:keys [workspaces]} (workspace/read-registry {:file f :default-workspace no-launch-dir})]
+      (is (= [(workspace/canonicalize dir)] (map :path workspaces))
+          "equivalent spellings resolve; a blank entry is dropped")
+      (is (:reachable? (first workspaces))
+          "and it is reachable, not judged against the raw string"))
+    (testing "so re-adding the same directory is a duplicate, not a second row (FR-017)"
+      (let [res (workspace/add-workspace! {:file f :default-workspace no-launch-dir} dir)]
+        (is (:ok? res))
+        (is (false? (:added? res)))))
+    (testing "an unresolvable entry is kept as written and reported unreachable"
+      (spit f (json/generate-string {:version 1 :workspaces [{:path "/nonexistent/gone"}]}))
+      (let [w (first (:workspaces (workspace/read-registry {:file f :default-workspace no-launch-dir})))]
+        (is (= "/nonexistent/gone" (:path w)))
+        (is (false? (:reachable? w)))))))
+
+(deftest the-launch-workspace-is-selectable-when-unregistered
+  ;; The selector offers it (FR-011), so ?ws, the session cookie, and the select
+  ;; POST must all accept it — an option that cannot be chosen leaves the nav,
+  ;; the address, and the grid disagreeing.
+  (let [launch     (temp-workspace!)
+        registered (temp-workspace!)
+        f          (str registered "/reg.json")]
+    (spit f (json/generate-string
+             {:version 1 :workspaces [{:path (workspace/canonicalize registered) :label "r"}]}))
+    (let [cfg {:file f :default-workspace launch}
+          sel (workspace/selectable cfg (workspace/read-registry cfg))]
+      (is (= #{(workspace/canonicalize registered) (workspace/canonicalize launch)}
+             (set (map :path sel))))
+      (is (some? (workspace/find-workspace sel (workspace/canonicalize launch)))
+          "so a ?ws or select POST naming it resolves"))
+    (testing "and it is not listed twice once registered"
+      (let [cfg {:file f :default-workspace registered}]
+        (is (= 1 (count (workspace/selectable cfg (workspace/read-registry cfg)))))))))
+
+(deftest concurrent-adds-keep-every-workspace
+  ;; The read-modify-write is serialized: two adds that both read N entries and
+  ;; both write N+1 would lose one (a double-clicked dialog is enough).
+  (let [f    (str (temp-workspace!) "/reg.json")
+        dirs (vec (repeatedly 8 temp-workspace!))]
+    (->> dirs
+         (mapv #(future (workspace/add-workspace! {:file f :default-workspace no-launch-dir} %)))
+         (run! deref))
+    (is (= (set (map workspace/canonicalize dirs))
+           (set (map :path (:workspaces (workspace/read-registry
+                                         {:file f :default-workspace no-launch-dir})))))
+        "every add survived")))
 
 (deftest add-workspace-appends-and-preserves-order
   (let [dir1 (temp-workspace!)

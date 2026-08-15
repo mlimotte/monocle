@@ -1,9 +1,12 @@
 #!/bin/bash
 # Launch Monocle: start the server (unless one is already running) and open
 # the DEFAULT browser at it (FR-018). The directory this is invoked from
-# becomes the default workspace (FR-019). Prerequisite failures exit non-zero
-# with an actionable message; a missing browser is NOT a failure — the URL is
-# printed and the server keeps serving (FR-020).
+# becomes the default workspace (FR-019) — and when a server is ALREADY
+# running (started from some other directory), that directory rides in the
+# opened URL as ?ws= instead, so running this inside a project still opens
+# that project. Prerequisite failures exit non-zero with an actionable
+# message; a missing browser is NOT a failure — the URL is printed and the
+# server keeps serving (FR-020).
 #
 # /bin/bash (not env) so `PATH= bin/monocle` still reaches the prereq checks
 # below, which run before anything external so they can name what's missing.
@@ -28,14 +31,31 @@ fi
 PORT="${MONOCLE_SERVER_PORT:-7410}"
 URL="http://localhost:${PORT}/"
 MONOCLE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LAUNCH_DIR="$(pwd)"
+# -P: the physical path, symlinks resolved — the server identifies a workspace
+# by its canonical path, and a logical path would not match it.
+LAUNCH_DIR="$(pwd -P)"
 NO_BROWSER=0
 [[ "${1:-}" == "--no-browser" ]] && NO_BROWSER=1
 
+# Percent-encode $1 for use as a query-string value. LC_ALL=C so the loop walks
+# BYTES: each UTF-8 byte of a non-ASCII path has to be encoded separately.
+urlencode() {
+  local LC_ALL=C string="$1" i char out=""
+  for (( i = 0; i < ${#string}; i++ )); do
+    char="${string:i:1}"
+    case "$char" in
+      [a-zA-Z0-9._~-]) out+="$char" ;;
+      *)               out+="$(printf '%%%02X' "'$char")" ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+
 open_browser() {
+  local target="${1:-$URL}"
   [[ "$NO_BROWSER" == 1 ]] && return 1
-  if command -v open >/dev/null 2>&1; then open "$URL" 2>/dev/null && return 0; fi
-  if command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL" 2>/dev/null && return 0; fi
+  if command -v open >/dev/null 2>&1; then open "$target" 2>/dev/null && return 0; fi
+  if command -v xdg-open >/dev/null 2>&1; then xdg-open "$target" 2>/dev/null && return 0; fi
   return 1
 }
 
@@ -43,8 +63,20 @@ healthy() { curl -fsS --max-time 2 "${URL}healthz" >/dev/null 2>&1; }
 
 # ── already running? never start a second server (FR-018) ───────────────────
 if healthy; then
-  echo "Monocle is already running at $URL"
-  open_browser || echo "Open $URL in your browser."
+  # That server keeps the workspace IT was launched in, so this invocation's
+  # directory rides in the URL instead (FR-019) — ?ws= pins the workspace for
+  # the page. Only when the directory IS a Beads workspace: elsewhere (say a
+  # home directory) the running server's own default is the better answer. An
+  # unregistered workspace renders a named "Unknown workspace" state with an
+  # add hint, which beats silently showing a different project's issues.
+  OPEN_URL="$URL"
+  if [[ -d "$LAUNCH_DIR/.beads" ]]; then
+    OPEN_URL="${URL}?ws=$(urlencode "$LAUNCH_DIR")"
+    echo "Monocle is already running at $URL (opening workspace: $LAUNCH_DIR)"
+  else
+    echo "Monocle is already running at $URL"
+  fi
+  open_browser "$OPEN_URL" || echo "Open $OPEN_URL in your browser."
   exit 0
 fi
 

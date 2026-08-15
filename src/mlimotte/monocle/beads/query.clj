@@ -113,11 +113,6 @@
                                  (fn [i] (or (hit? (:title i)) (hit? (:id i)))))))]
     (apply every-pred preds)))
 
-(defn page-count
-  "Number of pages for `n-roots` at `page-size` roots per page; at least 1."
-  [n-roots page-size]
-  (max 1 (long (Math/ceil (/ n-roots (double page-size))))))
-
 (defn paginate
   "1-based `page` slice of `roots` — page-size counts ROOTS, and every root
    brings all its descendants (FR-024b)."

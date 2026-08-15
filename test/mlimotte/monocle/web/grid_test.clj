@@ -1,4 +1,7 @@
 (ns mlimotte.monocle.web.grid-test
+  "The generic grid engine's rendered output: query strings and fetch
+   expressions (every value URL-encoded), sort headers, pagination, and the
+   morph-target stamp."
   (:require [clojure.string :as string]
             [clojure.test :refer [deftest is testing]]
             [hiccup2.core :as h]

@@ -1,4 +1,6 @@
 (ns mlimotte.monocle.beads.issue-test
+  "Parsing bd's JSON into issue maps: sparse records, every field `--long`
+   adds, and the status-aware date the list column shows."
   (:require [clojure.test :refer [deftest is testing]]
             [mlimotte.monocle.beads.issue :as issue]
             [mlimotte.monocle.test-fixtures :as fx]))

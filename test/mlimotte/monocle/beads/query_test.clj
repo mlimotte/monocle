@@ -1,4 +1,7 @@
 (ns mlimotte.monocle.beads.query-test
+  "Filtering, sorting, and paging the assembled tree. The filter cases are
+   compared against id sets real `bd` flags returned for the same snapshot —
+   bd's semantics are authoritative, not our reading of them (FR-024c)."
   (:require [clojure.set :as set]
             [clojure.string :as string]
             [clojure.test :refer [deftest is testing]]

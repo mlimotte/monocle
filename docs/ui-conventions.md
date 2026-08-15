@@ -62,8 +62,18 @@ load). `crypto.randomUUID()` needs a secure context (https/localhost).
 - **Stable ids everywhere.** Datastar morphs by element id (`getElementById(el.id)`) —
   **a fragment whose top-level element has no id silently no-ops.** Every fragment's
   top-level element(s) must carry the same id as what they replace.
+- **One function owns each target's stamp.** The id/class/`data-query` attributes of a
+  morph target are built in exactly one place — `grid/grid-shell` for `#issue-grid`,
+  `issue-panel/panel-shell` for `#issue-panel` — including the states with no content
+  to show (no workspace, unreachable, an error). Hand-copying the stamp into a state
+  renderer is how the hardest-to-notice state ends up with the wrong id and silently
+  stops updating.
 - **Shared-renderer invariant.** The full page embeds the *same function's* output that
   the fragment endpoint returns. Never write a second renderer for the fragment.
+- **Sibling targets agree.** When two targets can show the same condition (the grid and
+  the panel both run bd in the workspace directory), they render the *same* block for
+  it and apply the *same* guards. One condition must not get two diagnoses on one
+  screen.
 - **Position-independent view state.** Sort/filter/page state lives in signals owned by
   a shell *outside* the morph target; a control mutates the live signals then `@get`s
   the fragment. A baked-in `?page=2` freezes after the first morph.
@@ -101,6 +111,13 @@ Never a raw stored or request value. Signal seeds go through
 `cheshire/generate-string` (valid JSON is a safe JS-object subset) — never build seed
 JSON by string concatenation. Inline `<script>` payloads must escape `</` as `<\/`.
 
+**The JS context is not the only injection surface.** A request value that reaches
+`bd`'s argv is parsed by a flag parser: bd (cobra) accepts flags in *any* position, so
+`?issue=--db=/tmp/other.db` is a flag, not an id. Values that become argv go after a
+`--` terminator and are shape-checked first (`client/valid-id?`) — and since Monocle
+binds loopback with no auth, "only a local user can send that request" includes any web
+page the user has open.
+
 ## 6. The JS glue budget
 
 **At most one glue file** (`resources/public/js/`), and **every item in it is
@@ -115,7 +132,9 @@ the server.
 ## 7. Styling
 
 - Every design value is a token in `resources/public/css/tokens.css`; `app.css` contains
-  **no literals** (colors, spacing, sizes). Add the token first.
+  **no literals** (colors, spacing, sizes). Add the token first. The one exception is a
+  `@media` breakpoint: media queries cannot read custom properties (those resolve
+  per-element), so the value stays inline with a comment saying why.
 - Component rules are grouped by component and scoped to a class hook so they can't leak.
 - No inline `style=""` except genuinely dynamic values (computed positions, data-driven
   widths). State-dependent styling is a class + CSS, driven by `data-class`/`data-attr`

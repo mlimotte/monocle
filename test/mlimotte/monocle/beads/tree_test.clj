@@ -1,4 +1,6 @@
 (ns mlimotte.monocle.beads.tree-test
+  "Assembling the parent/child tree from a flat issue list: roots, depth, and
+   the cycle and missing-parent cases that must not lose a row."
   (:require [clojure.test :refer [deftest is testing]]
             [mlimotte.monocle.beads.issue :as issue]
             [mlimotte.monocle.beads.tree :as tree]

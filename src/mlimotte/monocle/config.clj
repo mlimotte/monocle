@@ -35,10 +35,9 @@
    with no auth (FR-027); never default to 0.0.0.0."
   (or (cget :monocle-server-ip) "127.0.0.1"))
 
-(def BEADS_DIR
-  "The .beads directory Monocle reads issues from. Defaults to this repo's own."
-  (or (cget :monocle-beads-dir)
-      (str (System/getProperty "user.dir") "/.beads")))
+;; No BEADS_DIR: issue data comes from the RESOLVED workspace directory (bd runs
+;; with :dir there), never from a configured .beads path. A setting no component
+;; reads is worse than none — it looks configured and is ignored.
 
 (def BD_BIN
   "The `bd` executable to invoke."

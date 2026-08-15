@@ -1,4 +1,6 @@
 (ns mlimotte.monocle.system-test
+  "The component graph itself: every ig/ref resolves, the server binds
+   loopback (FR-027), and the UI state store round-trips. No port is bound."
   (:require [clojure.test :refer [deftest is testing]]
             [integrant.core :as ig]
             [mlimotte.monocle.system :as system]
