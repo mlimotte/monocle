@@ -38,10 +38,16 @@ see.
 | State | Home |
 |---|---|
 | Durable domain data | Beads (a `bd` write) |
-| Transient server-owned state (selection, wizard step, expand/collapse) | `:ui/state-store` — `mlimotte.monocle.web.kvstore`, keyed by an envelope id |
+| Transient server-owned state (selection, wizard step) | `:ui/state-store` — `mlimotte.monocle.web.kvstore`, keyed by an envelope id |
+| View state a reload or a shared link must restore (sort, page, filters, **which subtrees are folded**) | the query string, mirrored by one signal each — see §11 |
 | In-flight message (this event's payload) | a signal — a **small fixed** envelope (`$tabid`, `$selrow`, `$selon`) |
-| Device fact the server can't know | a signal (viewport, scroll) |
+| Device fact the server can't know (viewport, scroll, **the clock**, **a pane width**) | a signal; `localStorage` too if it must outlive the load |
 | Per-element identity / rendered state | a DOM attribute / server-rendered HTML (`value="<id>"`, `checked`) |
+
+**Expand/collapse used to be listed as store state**; since 2026-08-16 it is view state in
+the address instead (docs/decisions.md). The distinction is whether a reload should
+restore it: if yes, it belongs in the query string; if it is genuinely per-tab and
+un-shareable, it belongs in the store.
 
 MUST:
 - Application state is **never** client-only.
@@ -148,6 +154,17 @@ the server.
   (`data-on-click`) fail **silently** — no console error, the attribute is ignored.
   Exact-name attrs (`data-bind`, `data-text`, `data-class`, `data-show`, `data-signals`,
   `data-signals__ifmissing`, `data-effect`) are unchanged.
+- **…except the handful of plugins whose NAME contains a dash.** `on-interval`,
+  `on-intersect`, `on-signal-patch` and `json-signals` are separate plugins, not keys of
+  `on`: write `data-on-interval__duration.30s="…"`, and `data-on:interval` is the form
+  that silently does nothing. When in doubt, grep the pinned bundle for `name:"…"` —
+  that list IS the set of valid attribute names.
+- **What the pinned bundle does NOT have**: there is no `data-persist` in v1.0.2. A
+  preference that must outlive the page reads/writes `localStorage` from an ordinary
+  expression (`data-init` in, the action that changes it out).
+- **`data-style` takes either form**: `data-style="{'--x': …}"` for several properties
+  (keys are kebab-cased for you) or `data-style:--x="…"` for one. A falsy value restores
+  what the property was before Datastar touched it, so `''` means "back to the token".
 - **Keep the CDN bundle version paired with the Clojure SDK version** — both are pinned
   in `mlimotte.monocle.web.assets` / `deps.edn`.
 - **Route-table closures compile at server start**: handler bodies hot-reload via var
@@ -354,3 +371,52 @@ never expiring on a timer.
 - **The dirty guard needs real JS** (§6): browsers require `preventDefault` from a
   genuine `beforeunload` listener. *In-page* navigation guards do not — those stay
   declarative, as a generated expression over `$dcount`.
+
+## 11. Controls whose value is a set, and toggles the server pre-computes
+
+Added 2026-08-16 (the status checkbox row, the tree collapse toggle, the panel resizer).
+§§1–10 cover controls that carry ONE value. This covers the ones that carry a set, and
+the general shape all three share.
+
+### The client moves a value; it never works the next one out
+
+A checkbox in a set-valued filter, or a +/− that folds a subtree, is still rung (a): the
+control's expression assigns a **literal the server computed for that exact click** and
+refetches. `status-checks` renders six boxes, each carrying the whole `status` param that
+box's toggle produces; `tree-toggle` renders the whole `collapsed` list that fold
+produces. Nothing in the browser adds to a set, removes from one, or canonicalises one.
+
+This is §1's rule ("domain values are only ever *moved* between signals the server
+named") applied where it is most tempting to break: set arithmetic in an attribute is
+short, looks harmless, and puts a second implementation of the filter's meaning in a
+place no test reaches.
+
+### A set-valued param needs a spelling for "empty"
+
+`status` means: blank → the tracker's default set; `all` → everything; a comma list →
+those. Blank cannot also mean "nothing ticked" — it already means the *opposite* of
+nothing. Give the empty selection its own token (`__none__`), chosen so the existing
+predicate rejects it naturally rather than growing a special case.
+
+### Set the checkbox id from identity AND state
+
+`id="st-<value>-<0|1>"`. This is §8's morph rule, and a set-valued control is where it
+bites hardest: every box in the row re-renders on every toggle, and the one the user just
+clicked is the one whose `checked` property is already dirty.
+
+### Position-independent view state extends to folds
+
+A fold is view state, so it lives in the query string as one signal
+(`$gcollapsed`, §2/§3), not per row. The renderer omits a collapsed node's descendants —
+**never CSS**: the keyboard glue walks the rendered rows, so a hidden-but-present row
+takes focus and shows nothing.
+
+### A pane size is a device fact
+
+Pointer capture (`setPointerCapture` on the handle) keeps `pointermove`/`pointerup` on
+the one element, so a drag needs no window listener and no glue item. The width lands on
+a CSS custom property via `data-style` — the data-driven width §7 licenses an inline
+style for — set on a wrapper OUTSIDE both morph targets so it survives every fetch. End
+the drag on `lostpointercapture`, not only `pointerup`: a pointer lost to a window switch
+otherwise leaves the drag flag set and the handle resizing on hover. Give it arrow keys
+and `role="separator"`; a control only a mouse can reach is not a control.

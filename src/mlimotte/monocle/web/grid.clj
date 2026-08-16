@@ -113,9 +113,15 @@
 
 (defn fetch-js
   "evt.preventDefault(), apply `mutation` to the view-state signals, then @get
-   the grid fragment built from the (mutated) signals."
+   the grid fragment built from the (mutated) signals.
+
+   Every grid fetch re-reads the tracker, so it also moves the freshness stamp
+   the nav ages ($asof, seeded by views/page-shell). The stamp is taken when
+   the fetch is ISSUED, not when it lands — coarse by design, and the phrase it
+   feeds is coarser still."
   [base-url mutation & [filters]]
   (str "evt.preventDefault(); " mutation
+       " $asof=Date.now();"
        " @get('" (grid-url base-url) "'+" (signal-query-js filters) ")"))
 
 ;; ---------------------------------------------------------------------------
@@ -151,6 +157,7 @@
                     "$gpage=parseInt(p.get('page')||'1');"
                     (apply str (for [{:keys [param signal]} filters]
                                  (str "$" signal "=p.get('" (name param) "')||'';")))
+                    "$asof=Date.now();"
                     "@get('" grid-url "'+(location.search||'?page=1'));"
                     popstate-extra)}]
         body))
@@ -187,8 +194,10 @@
    signals; plain GET to `base-url` is the fallback. `selects` is a vector of
    {:param :signal :label :options} — each renders a <select> whose change
    re-fetches. `filters` is the full extra-filter list threaded into every
-   fetch so untouched filters survive (it may be a superset of `selects`)."
-  [base-url {:keys [q] :as params} & [{:keys [placeholder filters selects]}]]
+   fetch so untouched filters survive (it may be a superset of `selects`).
+   `extra` is pre-rendered hiccup appended as a final full-width row, for a
+   filter a <select> cannot express (a SET — see views/status-checks)."
+  [base-url {:keys [q] :as params} & [{:keys [placeholder filters selects extra]}]]
   [:form.grid-filter-form
    {:method "get" :action base-url
     "data-indicator:fetching" ""
@@ -215,7 +224,8 @@
               (for [[v txt] options]
                 [:option (cond-> {:value v}
                            (= (str v) (str (get params param))) (assoc :selected true))
-                 txt])))])])
+                 txt])))])
+   extra])
 
 (defn pagination
   "Count + prev/next fetching the grid fragment via a live-$gpage delta.

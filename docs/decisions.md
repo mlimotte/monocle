@@ -501,3 +501,92 @@ reason fails there loudly and FR-030 can be reinstated instead of quietly stayin
 amended. Rejected: caching the last-seen reason (Principle I.2); and warning the user
 before a reopen that the reason will be lost, which puts a modal in front of the
 ordinary status editor for a fact bd is responsible for.
+
+## 2026-08-16 — Collapse state rides the address as one signal, not the state store
+
+**Decision.** Expand/collapse of a parent's subtree is a `collapsed=<id,id,…>` view
+param carried by ONE signal (`$gcollapsed`), threaded through `extra-filters` like every
+other non-filter view param. A toggle sets the signal to the list the SERVER computed
+for that click and refetches `#issue-grid`; the server drops the descendants of a
+collapsed id in `tree/flatten-tree`, so the rows are absent from the document rather
+than hidden by CSS.
+
+**Why.** `ui-conventions.md §2` homes expand/collapse in `:ui/state-store`, keyed by a
+per-tab envelope. That would have cost a `tabid` signal, a store key, a new route, and —
+the real problem — an extra `bd list` fork per click while producing a view that no
+reload or shared link could restore. The param already had a home: the grid engine
+threads arbitrary view params, the URL-sync glue already mirrors them, and back/forward
+already reparses them. Hiding the rows client-side instead was rejected outright: the
+keyboard glue walks `tbody tr.grid-row`, so CSS-hidden rows stay in the walk and Down
+lands the focus ring on nothing.
+
+**Cost.** The param grows with USER ACTIONS (one short id per fold), not with the data —
+§2's rule is about state that scales with the row count, which this does not. It is still
+unbounded in principle: fold 100 parents and the query string carries ~1.2 kB. No cap is
+imposed, because a cap that silently unfolds something is worse than a long URL. A
+collapsed id whose issue later leaves the view (filtered away, closed) stays in the param
+harmlessly and reappears folded if the issue comes back. `§2` is amended by this entry
+for this one case; a genuinely per-tab, non-shareable piece of view state still belongs
+in the store.
+
+## 2026-08-16 — Status is a checkbox row, and "nothing ticked" needs its own spelling
+
+**Decision.** The status filter is a row of checkboxes over the workspace's own status
+vocabulary (`bd statuses`, cached; `builtin-statuses` when unreadable), not a `<select>`.
+The `status` param keeps its existing spellings — blank for bd's default set (everything
+but closed), `all` for everything, a comma list otherwise — and gains `__none__` for an
+empty selection. Each box carries the server-computed param value ITS OWN toggle
+produces, so nothing about set arithmetic happens in the browser.
+
+**Why.** Status is the only filter that is genuinely a SET: bd's `--status` takes a list,
+and its default is a set no single option can name — the old chooser had to spell it
+"Status: not closed" and could not express "open + blocked". A blank param cannot double
+as "nothing ticked" because blank already means the default set, which is its opposite;
+`__none__` matches no status, so `query/status-pred` yields an empty list with no special
+case anywhere.
+
+**Cost.** Six-ish boxes take a line the chooser did not, which is why the row is styled
+at chrome density and sits below the choosers. Each box carries a full fetch expression
+(~600 bytes of attribute), so the toolbar's HTML grew — the alternative was computing the
+next set client-side, which `§1` forbids. A workspace with many custom statuses gets a
+row that wraps.
+
+## 2026-08-16 — The panel width is a signal + a CSS custom property, not a glue item
+
+**Decision.** The drag bar between `#issue-grid` and `#issue-panel` is entirely
+declarative: `data-on:pointerdown/move/up` with pointer capture on the bar itself, two
+signals (`$panelw`, `$pdrag`), and `data-style` writing `--mc-panel-w` onto
+`.issue-split`. Arrow keys move it too. The chosen width is mirrored to `localStorage`.
+
+**Why.** Pointer capture retargets move/up onto the bar, so no `__window` listener and no
+glue item — the JS glue budget stays at three. The width is a device fact the server
+cannot know (`§2`), and a data-driven width is the inline style `§7` explicitly licenses.
+Datastar 1.0.2 ships no `data-persist` (verified against the pinned bundle), so
+`localStorage` is read in `data-init` and written on drag end.
+
+**Cost.** `$panelw`/`$pdrag` serialize into every request's query string, as all signals
+do — two small fixed entries, within `§2`'s envelope. The preference is per-device and
+invisible to the server, so it cannot follow a user to another machine, and a private
+window starts at the default. `:has()` hides the bar when the panel is dismissed, which
+pins the minimum browser at Chrome 105 / Safari 15.4 / Firefox 121 — already required by
+nothing else here, so it is a new floor.
+
+## 2026-08-16 — The nav's "as-of" ages client-side, from a stamp the server moves
+
+**Decision.** The nav shows how stale the visible issues are ("just now", "3m ago"). The
+server seeds `$asof` on `<body>` at render and `grid/fetch-js` re-stamps it on every grid
+fetch; `data-on-interval__duration.30s` ticks `$now`, and a `data-text` expression turns
+the pair into the phrase. The absolute read time rides on the element's `title`.
+
+**Why.** Without a tick the phrase freezes at "just now" and lies about a tab left open,
+which is the whole point of showing it. "Now" is the one value the server cannot supply —
+`§2` already classes the clock with viewport and scroll as a device fact. The stamp is
+taken when a fetch is ISSUED rather than when it lands: the phrase is coarse to the
+minute, and threading a landed-at time back through a plain HTML fragment would mean
+either an SSE response for every read or a second morph target in the grid fragment.
+
+**Cost.** `$asof`/`$now` are two more signals on every request. A read that takes seconds
+is reported seconds early. The phrase is derived in a rung-(d) expression, which is the
+edge of what `§1` allows — it formats elapsed time and touches no issue value; a
+longer expression than that belongs on the server. The nav on `/issue/:id` shows page
+render time and only ages, because that page has no grid to refetch.

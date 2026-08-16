@@ -90,9 +90,12 @@ input.grid-filter-q,
   margin-bottom: 0;
 }
 
-.nav-ws-label {
-  color: var(--mc-muted-fg);
-  font-size: var(--mc-font-size-sm);
+/* how stale the issues on screen are — quiet, beside the brand, and empty
+   until Datastar fills it in (nav/as-of) */
+.nav-asof {
+  color: var(--mc-asof-fg);
+  font-size: var(--mc-asof-size);
+  white-space: nowrap;
 }
 
 .nav-warning {
@@ -215,6 +218,22 @@ input.grid-filter-q,
   display: inline-flex;
   vertical-align: baseline;
   max-width: 100%;
+}
+
+/* …but the READ state must be ordinary inline CONTENT, not an inline-flex box.
+   An inline-flex box is ATOMIC — it cannot be split across lines — so a title
+   long enough to wrap took the whole box onto its own line and stranded the
+   type icon alone above it. Plain `inline` lets the title's words flow around
+   the icon and wrap where the text wants to. `gap` goes with the flex context,
+   so the pencil keeps its own margin. */
+.monocle-grid .cell-title .field.field-read {
+  display: inline;
+}
+
+.monocle-grid .cell-title .field.field-read button.field-edit {
+  display: inline-block;
+  vertical-align: baseline;
+  margin-left: var(--mc-field-gap);
 }
 
 .panel-title .field {
@@ -619,6 +638,43 @@ button.grid-filter-btn {
   border: var(--mc-hairline) solid var(--mc-line);
 }
 
+/* status is a SET, so it is a row of checkboxes rather than a chooser: its own
+   full-width line under the selects, kept as slim as one line of chrome text.
+   flex-basis:100% is the line break — the form is a wrapping flex row. */
+.filter-status-row {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--mc-status-check-gap);
+  padding-top: var(--mc-status-row-pad-t);
+}
+
+.status-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-gap-xs);
+  font-size: var(--mc-font-size-xs);
+  line-height: var(--mc-line-height-tight);
+  color: var(--mc-muted-fg);
+}
+
+/* Pico sizes checkboxes and their labels for a form; this row is chrome. */
+.status-check input[type="checkbox"] {
+  width: var(--mc-status-box-size);
+  height: var(--mc-status-box-size);
+  margin: 0;
+  --pico-form-element-spacing-vertical: 0;
+}
+
+.status-check label {
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  font-size: inherit;
+  line-height: inherit;
+}
+
 /* the filter cluster reads as ONE unit: a bordered panel on the surface tint.
    No top margin — its top edge aligns with the detail panel's. */
 .grid-toolbar {
@@ -656,6 +712,29 @@ button.grid-filter-btn {
 .monocle-grid tr.grid-row:not(.depth-0) .cell-id::before {
   content: "↳ ";
   color: var(--mc-muted-fg);
+}
+
+/* The +/− collapse control, inline before the id — and ONLY on rows that have
+   children. Its space is deliberately NOT reserved on leaves: unlike the title
+   pencil, which appears and disappears on the same row, this one's presence is
+   a fixed property of the row, so a blank slot would indent every leaf forever
+   to keep a handful of parents aligned. Fixed width so + and − don't shift the
+   id as the row folds. */
+button.tree-toggle {
+  width: var(--mc-tree-toggle-w);
+  margin: 0 var(--mc-tree-toggle-gap) 0 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--mc-tree-toggle-fg);
+  font-size: var(--mc-tree-toggle-size);
+  line-height: 1;
+  cursor: pointer;
+}
+
+button.tree-toggle:hover,
+button.tree-toggle:focus-visible {
+  color: var(--mc-tree-toggle-hover-fg);
 }
 
 /* ── label pills ──────────────────────────────────────────────────────────── */
@@ -757,6 +836,36 @@ button.grid-filter-btn {
   display: none;
 }
 
+/* the drag handle between the two. Full height of the split, so the grab
+   target is the whole seam rather than a corner. */
+.panel-resizer {
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: var(--mc-resizer-w);
+  min-height: var(--mc-resizer-min-h);
+  border-radius: var(--mc-radius);
+  background: var(--mc-resizer-bg);
+  cursor: col-resize;
+  /* the pointer stream belongs to the drag, not to scrolling */
+  touch-action: none;
+}
+
+.panel-resizer:hover,
+.panel-resizer:focus-visible,
+.issue-split[data-resizing="1"] .panel-resizer {
+  background: var(--mc-resizer-active-bg);
+}
+
+/* a drag over a table otherwise selects its text as it goes */
+.issue-split[data-resizing="1"] {
+  user-select: none;
+}
+
+/* nothing to resize against once the panel is dismissed */
+.issue-split:has(.issue-panel.panel-empty) .panel-resizer {
+  display: none;
+}
+
 /* stacking point: after the base .issue-panel rule so flex-basis wins.
    The breakpoint is the one literal app.css is allowed: a media query cannot
    read a custom property (they resolve per-element, queries do not). */
@@ -767,6 +876,11 @@ button.grid-filter-btn {
 
   .issue-panel {
     flex-basis: 100%;
+  }
+
+  /* stacked, so there is no vertical seam to drag */
+  .panel-resizer {
+    display: none;
   }
 }
 

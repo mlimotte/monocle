@@ -1,20 +1,43 @@
 (ns mlimotte.monocle.web.nav
-  "Top navigation bar: brand + workspace selector. Present on every page
-   (FR-007), living in the shell OUTSIDE every morph target, so it survives
-   fragment updates and stays usable when the grid shows an error state
-   (FR-005c).
+  "Top navigation bar: brand + data-freshness stamp + workspace selector.
+   Present on every page (FR-007), living in the shell OUTSIDE every morph
+   target, so it survives fragment updates and stays usable when the grid
+   shows an error state (FR-005c).
 
-   The selector is a native <select> in a plain POST form (ladder rung b);
-   its final option is \"+ Add workspace…\", which opens a native <dialog>
-   holding the US5 add form instead of submitting — so adding costs no nav
-   real estate. The only Datastar touch is the change expression branching
-   between requestSubmit and showModal (rung d, UI bookkeeping). Workspaces
-   display by LABEL — the canonical path is identity, not presentation
-   (FR-015b) — with the path inspectable via title attributes."
+   The selector is a native <select> in a plain POST form (ladder rung b); it
+   carries its own dimension name as a heading option, the way the filter
+   choosers do, so the bar needs no caption beside it. Its final option is
+   \"+ Add workspace…\", which opens a native <dialog> holding the US5 add form
+   instead of submitting — so adding costs no nav real estate. The only
+   Datastar touch is the change expression branching between requestSubmit and
+   showModal (rung d, UI bookkeeping). Workspaces display by LABEL — the
+   canonical path is identity, not presentation (FR-015b) — with the path
+   inspectable via title attributes."
   (:require [cheshire.core :as cheshire]
             [mlimotte.monocle.web.editors :as editors]))
 
 (def ^:private add-sentinel "__add__")
+
+(def ^:private asof-text-js
+  "Elapsed time between the freshness stamp ($asof, moved by the server on
+   every read) and the ticking clock ($now) as a coarse phrase. Rung (d): the
+   only thing derived here is how long ago *now* is, which is a device fact
+   the server cannot see (ui-conventions §2) — no issue value is computed."
+  (str "(()=>{let s=Math.max(0,(($now||Date.now())-($asof||Date.now()))/1000);"
+       "return s<45?'just now'"
+       ":s<3600?Math.round(s/60)+'m ago'"
+       ":s<86400?Math.round(s/3600)+'h ago'"
+       ":Math.round(s/86400)+'d ago'})()"))
+
+(defn- as-of
+  "How stale the issues on screen are, beside the brand. $asof is seeded by the
+   page shell and re-stamped by every grid fetch; $now ticks so the phrase ages
+   honestly instead of freezing at \"just now\" while the tab sits open."
+  []
+  [:span.nav-asof
+   {"data-on-interval__duration.30s" "$now=Date.now()"
+    "data-attr:title" "'Issues read at '+new Date($asof||Date.now()).toLocaleTimeString()"
+    "data-text" asof-text-js}])
 
 (defn- ws-option
   [active {:keys [path label reachable?]}]
@@ -51,6 +74,7 @@
   (let [active-json (cheshire/generate-string (or (:path active) ""))]
     [:nav.top-nav
      [:span.nav-brand "Monocle"]
+     (as-of)
      (when error [:span.nav-warning error])
      [:span.nav-spacer]
      ;; FR-031: immediately left of the workspace selector, on every page.
@@ -62,9 +86,12 @@
      ;; that pairs the OLD page with the NEW selection (ui-conventions.md §8)
      [:form.nav-ws-form {:method "post" :action "/workspace/select"
                          :autocomplete "off"}
-      [:label.nav-ws-label {:for "ws-select"} "Workspace"]
       (into [:select#ws-select
              {:name "ws"
+              ;; the heading option below carries the dimension name, so the
+              ;; bar needs no <label> beside the control — but a screen reader
+              ;; still needs one
+              :aria-label "Workspace"
               :title (:path active)
               ;; the add option opens the dialog and resets the select to what
               ;; this render represents; a real workspace submits the form
@@ -83,8 +110,12 @@
               ;; changed it TO before navigating away; reset to this render's
               ;; value (server-inlined via cheshire, Principle VI)
               "data-on:pageshow__window" (str "el.value=" active-json)}
-             (when-not active
-               [:option {:value "" :selected true :disabled true} "— choose —"])]
+             ;; The dimension name lives IN the box until something is chosen,
+             ;; matching the filter choosers. Disabled: it names the control,
+             ;; it is not a workspace anyone can select back to.
+             [:option (cond-> {:value "" :disabled true}
+                        (not active) (assoc :selected true))
+              "Workspace"]]
             (concat (map #(ws-option active %) workspaces)
                     [[:option {:value "" :disabled true} "────────"]
                      [:option {:value add-sentinel} "＋ Add workspace…"]]))

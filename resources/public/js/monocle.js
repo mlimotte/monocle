@@ -65,7 +65,10 @@
         next.scrollIntoView({ block: 'nearest' });
         e.preventDefault();
       }
-    } else if (e.key === 'Enter' && cur) {
+    } else if (e.key === 'Enter' && cur && !(t.closest && t.closest('button'))) {
+      /* A button inside the row (the collapse toggle, the title pencil) has its
+       * own Enter meaning, and the browser already fires its click — activating
+       * the row too would open the panel behind the user's back. */
       cur.click(); /* delegates to the row's server-stamped click action */
       e.preventDefault();
     }

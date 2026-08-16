@@ -9,8 +9,10 @@
             [clojure.test :refer [deftest is testing]]
             [hiccup2.core :as h]
             [mlimotte.monocle.beads.client :as client]
+            [mlimotte.monocle.beads.query :as query]
             [mlimotte.monocle.system :as system]
             [mlimotte.monocle.web.editors :as editors]
+            [mlimotte.monocle.web.grid :as grid]
             [mlimotte.monocle.web.views :as views]
             [mlimotte.monocle.workspace :as workspace])
   (:import (java.nio.file Files)
@@ -129,11 +131,12 @@
     (doseq [{:keys [signal]} views/filter-params]
       (is (string/includes? js (str "$" signal "='';")) signal))
     (is (not (string/includes? js "$gissue='';")) "the open issue survives")
-    (is (not (string/includes? js "$gws='';")) "the workspace pin survives"))
+    (is (not (string/includes? js "$gws='';")) "the workspace pin survives")
+    (is (not (string/includes? js "$gcollapsed='';")) "folded subtrees survive"))
   (testing "and every filter rides the fetch query string"
-    (is (= #{:type :priority :assignee :label :issue :ws}
+    (is (= #{:type :priority :assignee :label :issue :ws :collapsed}
            (set (map :param views/extra-filters)))
-        "engine-owned q/status excluded; issue and ws carried")
+        "engine-owned q/status excluded; issue, ws and collapse carried")
     (is (every? (comp seq :signal) views/extra-filters))))
 
 (deftest every-page-has-one-h1
@@ -190,7 +193,8 @@
     ;; pencil wiring is asserted through the column renderer instead
     (is (string/includes? html "issue-grid")))
   (let [render-title (:render (nth (#'views/issue-columns (java.time.Instant/now)
-                                                          {:path "/ws" :reachable? true})
+                                                          {:path "/ws" :reachable? true}
+                                                          {:page 1})
                                    2))
         html (render (render-title {:id "mono-1" :title "a title" :type "task"}))]
     (is (string/includes? html "field-edit-reveal") "revealed, not permanent (dense list)")
@@ -200,7 +204,8 @@
     (is (string/includes? html "a title")))
   (testing "FR-007: an unreachable workspace renders no pencil at all"
     (let [render-title (:render (nth (#'views/issue-columns (java.time.Instant/now)
-                                                            {:path "/ws" :reachable? false})
+                                                            {:path "/ws" :reachable? false}
+                                                            {:page 1})
                                      2))
           html (render (render-title {:id "mono-1" :title "a title"}))]
       (is (not (string/includes? html "field-edit")))
@@ -228,3 +233,129 @@
         (is (= 3 (count (re-seq #"(?m)^/\* \d\. " glue))))
         (is (= 1 (count (re-seq (re-pattern "addEventListener\\('beforeunload'") glue)))
             "exactly one unload listener, and it is the only real JS in FR-008")))))
+
+;; ---------------------------------------------------------------------------
+;; Status as a set, folded subtrees, the panel resizer, the freshness stamp
+;; ---------------------------------------------------------------------------
+
+(def ^:private vocab
+  ;; a workspace with a custom status, so the row cannot quietly assume bd's
+  ;; built-in five
+  ["open" "in_progress" "blocked" "deferred" "pinned" "closed"])
+
+(deftest the-status-param-round-trips-through-the-checkbox-row
+  ;; Status is the one filter that is a SET, so the control is a row of boxes
+  ;; and the param must survive the trip out to them and back.
+  (let [set-of  #'views/status-set
+        value-of #'views/status-value]
+    (testing "the two named sets keep their short spellings"
+      (is (= "" (value-of (set-of "" vocab) vocab)) "bd's default: all but closed")
+      (is (= "all" (value-of (set-of "all" vocab) vocab)))
+      (is (not (contains? (set-of "" vocab) "closed")))
+      (is (contains? (set-of "" vocab) "pinned") "a custom status is in the default set"))
+    (testing "a partial selection is the comma list bd --status already accepts"
+      (is (= "open,blocked" (value-of #{"open" "blocked"} vocab)))
+      (is (= #{"open" "blocked"} (set-of "open,blocked" vocab)))
+      (is (= "open,blocked" (value-of (set-of "blocked,open" vocab) vocab))
+          "and it is canonicalised into vocabulary order"))
+    (testing "nothing ticked is NOT blank — blank is the default set, its opposite"
+      (is (= @#'views/no-status (value-of #{} vocab)))
+      (is (not= "" (value-of #{} vocab)))
+      (is (not-any? (query/status-pred @#'views/no-status)
+                    (map #(hash-map :status %) vocab))
+          "so the predicate the grid filters with matches no issue")
+      (is (some (query/status-pred "") (map #(hash-map :status %) vocab))
+          "which blank most certainly does not"))
+    (testing "ticking closed onto the default set is 'all'"
+      (is (= "all" (value-of (conj (set-of "" vocab) "closed") vocab))))))
+
+(deftest each-status-box-carries-the-result-of-its-own-toggle
+  ;; ui-conventions §1: the client moves a server-named value into a signal, it
+  ;; does not work the new set out itself. And §8: the id encodes identity AND
+  ;; state, so a re-render REPLACES a box the user already clicked rather than
+  ;; morphing an attribute that no longer matches the property.
+  (let [html (render (#'views/status-checks {:status ""} vocab))]
+    (is (string/includes? html "id=\"st-open-1\"") "ticked by default")
+    (is (string/includes? html "id=\"st-closed-0\"") "closed is not")
+    (is (string/includes? html "checked=\"checked\""))
+    (testing "unticking `open` yields the rest of the default set, spelled out"
+      (is (string/includes? html "in_progress,blocked,deferred,pinned")))
+    (testing "ticking `closed` yields the whole set"
+      ;; hiccup sorts attributes, so the expression precedes the id
+      (is (re-find #"&quot;all&quot;[^>]*id=\"st-closed-0\"" html)))
+    (testing "the no-JS GET fallback still carries the canonical value"
+      (is (string/includes? html "type=\"hidden\""))
+      (is (string/includes? html "name=\"status\""))))
+  (testing "and a set with nothing in it re-renders with every box clear"
+    (let [html (render (#'views/status-checks {:status @#'views/no-status} vocab))]
+      (is (not (string/includes? html "checked")))
+      (is (string/includes? html "id=\"st-open-0\"")))))
+
+(deftest only-a-row-with-children-offers-the-collapse-toggle
+  ;; And a leaf renders NO markup at all — not even a reserved slot. Whether a
+  ;; row is a parent is fixed for the render, so a blank kept for alignment
+  ;; would indent every leaf forever for the sake of the few that are parents.
+  (let [toggle #'views/tree-toggle
+        parent (render (toggle {} {:id "a" :children [{:id "a.1"}]}))
+        leaf   (render (toggle {} {:id "b"}))]
+    (is (string/includes? parent "tree-toggle"))
+    (is (string/blank? leaf) "a leaf has nothing to fold, and no slot for it")
+    (is (string/includes? parent "−") "expanded, so the affordance is to hide")
+    (is (string/includes? parent "aria-expanded=\"true\""))
+    (testing "the row underneath opens the panel on click — this must not"
+      (is (string/includes? parent "evt.stopPropagation()")))
+    (testing "the click carries the collapsed list this toggle produces"
+      (is (string/includes? parent "$gcollapsed=&quot;a&quot;"))
+      (let [collapsed (render (toggle {:collapsed "a"} {:id "a" :children [{:id "a.1"}]}))]
+        (is (string/includes? collapsed "+"))
+        (is (string/includes? collapsed "aria-expanded=\"false\""))
+        (is (string/includes? collapsed "$gcollapsed=&quot;&quot;") "toggling back empties it"))
+      (let [third (render (toggle {:collapsed "a,b"} {:id "c" :children [{:id "c.1"}]}))]
+        (is (string/includes? third "$gcollapsed=&quot;a,b,c&quot;")
+            "folding a third keeps the two already folded")))))
+
+(deftest folded-subtrees-ride-the-view-state-but-are-not-a-filter
+  ;; They live in the address like sort and page do, so a reload or a shared
+  ;; link restores the same shape — but "clear filters" must not unfold them.
+  (is (= "gcollapsed" (get @#'views/view-signal-of :collapsed))
+      "so a write that refreshes the list keeps the folds (views/signal-params)")
+  (is (= "a,b" (:collapsed (views/view-params {:query-params {"collapsed" "a,b"}}))))
+  (is (nil? (:collapsed (views/view-params {:query-params {"collapsed" "  "}})))
+      "blank is absent, not a fold of the empty id")
+  (is (= ["a" "b"] (#'views/collapsed-list {:collapsed "a,,b"}))
+      "a stray separator is not an id")
+  (is (= [] (#'views/collapsed-list {}))))
+
+(deftest the-panel-width-is-a-device-fact-outside-every-morph-target
+  ;; ui-conventions §2: the server cannot know a viewport preference, and §7
+  ;; licenses an inline style for a data-driven width. The signals live on the
+  ;; split, which no fragment replaces, so a drag survives every refetch.
+  (let [html (:body (views/list-page (ctx) {:query-params {} :cookies {}}))
+        bar  (render (#'views/panel-resizer))]
+    (is (string/includes? html "issue-split"))
+    (is (re-find #"class=\"issue-split\"[^>]*data-style" html))
+    (is (re-find #"class=\"issue-split\"[^>]*--mc-panel-w" html))
+    (is (< (string/index-of html "issue-split") (string/index-of html "id=\"issue-grid\""))
+        "the split wraps both targets, so it is never itself replaced")
+    (testing "the drag is pointer-captured, so no window-level listener is needed"
+      (is (string/includes? bar "setPointerCapture"))
+      (is (string/includes? bar "lostpointercapture") "and a lost pointer ends the drag"))
+    (testing "reachable without a pointer"
+      (is (string/includes? bar "ArrowLeft"))
+      (is (string/includes? bar "role=\"separator\""))
+      (is (string/includes? bar "tabindex=\"0\"")))
+    (testing "and it is still no JS glue"
+      (let [glue (slurp (io/resource "public/js/monocle.js"))]
+        (is (= 3 (count (re-seq #"(?m)^/\* \d\. " glue))))
+        (is (not (string/includes? glue "panelw")))))))
+
+(deftest the-freshness-stamp-is-seeded-before-the-nav-that-reads-it
+  ;; $asof/$now are evaluated by the nav, which the shell renders first — a
+  ;; seed that arrived later would render the phrase off an absent signal.
+  (let [html (views/page-shell "Monocle" [:p "body"])]
+    (is (re-find #"<body[^>]*data-signals__ifmissing" html))
+    (is (re-find #"<body[^>]*&quot;asof&quot;" html))
+    (is (re-find #"<body[^>]*&quot;now&quot;" html)))
+  (testing "and every grid fetch re-stamps it, because every grid fetch re-reads bd"
+    (is (string/includes? (grid/fetch-js "/" "" []) "$asof=Date.now();"))
+    (is (string/includes? @#'views/clear-filters-js "$asof=Date.now();"))))

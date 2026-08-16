@@ -53,7 +53,16 @@
      ;; so an open editor's warning survives every fragment update. '1'/''
      ;; rather than a boolean because Datastar drops an attribute whose value
      ;; is empty, which is exactly the "not dirty" state.
-     [:body.monocle-shell {"data-attr:data-dirty" "(($dcount||0)>0)?'1':''"}
+     ;;
+     ;; $asof/$now are the nav's freshness pair, seeded HERE — before the nav
+     ;; that reads them — so the phrase never renders from an absent signal.
+     ;; The server's clock is the browser's: Monocle binds loopback, so the
+     ;; page is always served to the machine that rendered it.
+     [:body.monocle-shell
+      {"data-attr:data-dirty" "(($dcount||0)>0)?'1':''"
+       :data-signals__ifmissing
+       (let [ms (System/currentTimeMillis)]
+         (cheshire/generate-string {"asof" ms "now" ms}))}
       [:main
        ;; The document's only h1. Visually hidden by design: the nav brand is
        ;; the visual anchor and the pages carry no printed title — but a page
@@ -123,14 +132,16 @@
 
 (def extra-filters
   "What the grid engine threads through every fetch beyond its OWN q/status/
-   sort/dir/page: each remaining filter, plus the open issue and the workspace
-   pin. Those two ride the same query string but are NOT filters — clearing
-   filters must not close the issue or unpin the workspace."
+   sort/dir/page: each remaining filter, plus the open issue, the workspace
+   pin, and the collapsed-subtree list. Those three ride the same query string
+   but are NOT filters — clearing filters must not close the issue, unpin the
+   workspace, or expand everything the user folded away."
   (-> (into [] (comp (remove (comp #{:q :status} :param))
                      (map #(select-keys % [:param :signal])))
             filter-params)
-      (conj {:param :issue :signal "gissue"}
-            {:param :ws    :signal "gws"})))
+      (conj {:param :issue     :signal "gissue"}
+            {:param :ws        :signal "gws"}
+            {:param :collapsed :signal "gcollapsed"})))
 
 (defn view-params
   "Parse the shared view params (contracts/http-routes.md) from a request.
@@ -148,14 +159,16 @@
      :dir      (p "dir")
      :page     (max 1 (or (some-> (p "page") parse-long) 1))
      :issue    (p "issue")
-     :ws       (p "ws")}))
+     :ws       (p "ws")
+     :collapsed (p "collapsed")}))
 
 (def ^:private view-signal-of
   "Every view-state param and the signal the shell seeds it into. Derived from
    `filter-params` and `extra-filters` so a filter added there reaches this
    too — the whole point of those tables."
   (merge (into {} (map (juxt :param :signal)) filter-params)
-         {:sort "gsort" :dir "gdir" :page "gpage" :issue "gissue" :ws "gws"}))
+         {:sort "gsort" :dir "gdir" :page "gpage" :issue "gissue" :ws "gws"
+          :collapsed "gcollapsed"}))
 
 (defn signal-params
   "View params taken from the SIGNALS rather than the query string.
@@ -247,19 +260,54 @@
   [:span.type-icon {:title (or type "unknown")}
    (get type-icon-map type "•")])
 
+(defn- collapsed-list
+  "The collapsed-subtree ids as a vector, in the order they were folded."
+  [params]
+  (if-let [s (not-empty (str (:collapsed params)))]
+    (into [] (remove string/blank?) (string/split s #","))
+    []))
+
+(defn- tree-toggle
+  "The +/− control immediately left of the id, rendered ONLY for a row that has
+   children in the CURRENT view (a parent whose children were filtered away has
+   no subtree to fold). A row without children renders NO slot: a reserved blank
+   in front of every leaf indents the whole list for the sake of the few rows
+   that are parents, which reads as noise rather than as structure.
+
+   The click carries the SERVER-COMPUTED collapsed list this toggle produces —
+   the client only moves a value the server named into $gcollapsed and refetches
+   (ui-conventions §1); nothing about the tree is worked out in the browser. The
+   row itself opens the panel on click, hence stopPropagation."
+  [params row]
+  (when (seq (:children row))
+    (let [id   (:id row)
+          cur  (collapsed-list params)
+          on?  (boolean (some #{id} cur))
+          next (string/join "," (if on? (remove #{id} cur) (conj cur id)))]
+      [:button.tree-toggle
+       {:type          "button"
+        :aria-expanded (str (not on?))
+        :title         (if on? "Show children" "Hide children")
+        "data-on:click"
+        (str "evt.stopPropagation();"
+             (grid/fetch-js "/"
+                            (str "$gcollapsed=" (cheshire/generate-string next) ";")
+                            extra-filters))}
+       (if on? "+" "−")])))
+
 (defn- issue-columns
-  "Column spec for the issue list: id (carries the tree indent), status,
-   priority, title — type icon + link + label pills inline — and the stacked
-   status-aware date. Type/assignee/labels lost their columns to give title
-   the width (they remain filters, and type shows as the icon). The title is
-   a REAL link to the full-page address (FR-038); the Title header's hover is
-   the icon legend."
-  [now ws]
+  "Column spec for the issue list: id (carries the tree indent and the
+   collapse toggle), status, priority, title — type icon + link + label pills
+   inline — and the stacked status-aware date. Type/assignee/labels lost their
+   columns to give title the width (they remain filters, and type shows as the
+   icon). The title is a REAL link to the full-page address (FR-038); the Title
+   header's hover is the icon legend."
+  [now ws params]
   [{:key :id       :header "Id / Status" :sort-key "id" :td-class "cell-id"
     ;; a combined column sorts by EITHER field — one link each in the header
     :sort-links [["id" "Id"] ["status" "Status"]]
     :render (fn [row]
-              (list [:span.id-line (:id row)]
+              (list [:span.id-line (tree-toggle params row) (:id row)]
                     [:span.status-line (:status row)]))}
    {:key :priority :header "Pri"      :sort-key "priority" :render #(some->> (:priority %) (str "P"))}
    {:key :title    :header "Title"    :sort-key "title"    :td-class "cell-title"
@@ -358,28 +406,86 @@
     [:span "Filters are hiding every issue in this workspace — " (clear-filters-link) "."]
     [:span "No open issues in this workspace. "
      [:span.muted "Closed issues are hidden by the default status filter — "]
-     (clear-filters-link) [:span.muted " shows only the default set; pick status "
-                           [:code "all"] " to include closed."]]))
+     (clear-filters-link) [:span.muted " restores that default; tick "
+                           [:code "closed"] " above to include them."]]))
 
-(def ^:private status-options
-  ;; "" is bd's default set — NOT the same as status=open (it keeps
-  ;; in_progress/blocked/deferred too); the option text says so (FR-024c).
-  [["" "Status: not closed"]
-   ["open" "open"] ["in_progress" "in_progress"] ["blocked" "blocked"]
-   ["deferred" "deferred"] ["closed" "closed"] ["all" "all"]])
+;; --- status: a SET, so a row of checkboxes rather than a chooser -----------
+
+(def ^:private builtin-statuses
+  "bd's own status vocabulary, used when `bd statuses` cannot be read so the
+   filter row still offers the ordinary values. The workspace's answer wins
+   whenever there is one — custom statuses are per-workspace (FR-014a)."
+  ["open" "in_progress" "blocked" "deferred" "closed"])
+
+(def ^:private no-status
+  "The `status` value meaning \"nothing ticked\". It is not a status any issue
+   can hold, so query/status-pred matches nothing — which is what an empty
+   selection asks for. A BLANK status cannot serve here: blank means bd's
+   default set (FR-024c), which is the opposite of empty."
+  "__none__")
+
+(defn- status-set
+  "The statuses `status` selects, given the workspace's vocabulary. Blank is
+   bd's default set — everything except closed — and \"all\" is everything."
+  [status statuses]
+  (cond
+    (string/blank? status) (into #{} (remove #{"closed"}) statuses)
+    (= "all" status)       (set statuses)
+    :else                  (set (string/split status #","))))
+
+(defn- status-value
+  "Canonical `status` param for a selected set: the two named sets keep their
+   short spellings so an ordinary view carries an ordinary address, and a
+   partial selection is the comma list bd's --status already accepts."
+  [selected statuses]
+  (let [ordered (filterv selected statuses)]
+    (cond
+      (= ordered (vec statuses))                              "all"
+      (= ordered (filterv (complement #{"closed"}) statuses)) ""
+      (empty? ordered)                                        no-status
+      :else (string/join "," ordered))))
+
+(defn- status-checks
+  "The status filter as a slim row of checkboxes under the choosers. Status is
+   the one filter that is a SET — bd's --status takes a list, and the default
+   is a set (everything but closed) that no single option can name — so the
+   control shows the whole vocabulary with the current set ticked.
+
+   Each box carries the server-computed `status` value ITS OWN toggle produces
+   (ui-conventions §1), and its id encodes identity AND state so a re-render
+   REPLACES the node instead of morphing an attribute a user click already
+   dirtied (§8)."
+  [params statuses]
+  (let [signal   (signal-of :status)
+        selected (status-set (:status params) statuses)]
+    [:div.filter-status-row {:title "Status filter — bd's default is everything except closed"}
+     ;; the no-JS GET fallback still submits the canonical value
+     [:input {:type "hidden" :name "status" :data-bind signal
+              :value (or (:status params) "")}]
+     (for [s statuses
+           :let [on?  (contains? selected s)
+                 next (status-value ((if on? disj conj) selected s) statuses)
+                 id   (str "st-" s "-" (if on? 1 0))]]
+       [:span.status-check
+        [:input (cond-> {:type "checkbox" :id id
+                         "data-on:change"
+                         (grid/fetch-js "/"
+                                        (str "$" signal "=" (cheshire/generate-string next)
+                                             ";$gpage=1;")
+                                        extra-filters)}
+                  on? (assoc :checked true))]
+        [:label {:for id} s]])]))
 
 (defn- toolbar
-  "Filter form (search + selects, options derived from the workspace's own
-   data) and, when filters are active, the visible active-filter line with the
-   MATCH count (FR-002f — context rows don't count) and a one-action clear.
-   Each select's empty option carries its dimension name, so the row needs no
-   captions and stays one line tall."
-  [params all-issues match-count]
+  "Filter form (search, the choosers, and the status checkbox row — options
+   derived from the workspace's own data) and, when filters are active, the
+   visible active-filter line with the MATCH count (FR-002f — context rows
+   don't count) and a one-action clear. Each select's empty option carries its
+   dimension name, so the chooser row needs no captions and stays one line
+   tall."
+  [params all-issues statuses match-count]
   (let [opt     (fn [label-txt vs] (cons ["" label-txt] (map #(vector % %) vs)))
-        selects [{:param :status :signal (signal-of :status)
-                  :title "bd's default set: everything except closed"
-                  :options status-options}
-                 {:param :type :signal (signal-of :type)
+        selects [{:param :type :signal (signal-of :type)
                   :options (opt "Type" (sort (distinct (keep :type all-issues))))}
                  {:param :priority :signal (signal-of :priority)
                   :title "P0 is highest"
@@ -397,7 +503,8 @@
     [:div.grid-toolbar
      (grid/filter-form "/" params {:placeholder "Filter title or id…"
                                    :filters extra-filters
-                                   :selects selects})
+                                   :selects selects
+                                   :extra   (status-checks params statuses)})
      (when (filters-active? params)
        [:p.active-filters
         [:span.muted "Active filters: "]
@@ -414,7 +521,8 @@
    filter, sort, page, render. bd failures render an error state inside the
    target (FR-005), never an empty table. `wsr` is the resolution map from
    `resolve-workspace` ({:ws w} or {:unknown-ws path})."
-  [{:keys [page-size] bd :beads/client} {:keys [ws unknown-ws]} params]
+  [{:keys [page-size] bd :beads/client store :ui/state-store}
+   {:keys [ws unknown-ws]} params]
   (let [query (grid/query-string params extra-filters)]
     (cond
       unknown-ws
@@ -439,11 +547,15 @@
                                (query/filter-tree (query/filter-pred params))
                                (query/sort-tree (:sort params) (:dir params)))
                 page-roots (query/paginate roots (:page params) page-size)
-                rows       (tree/flatten-tree page-roots)
+                ;; collapsed subtrees are OMITTED, not hidden: the rows the
+                ;; document holds are the rows on screen, so the count, the
+                ;; keyboard walk, and the markup cannot disagree
+                rows       (tree/flatten-tree page-roots (set (collapsed-list params)))
+                statuses   (or (client/statuses bd store (:path ws)) builtin-statuses)
                 base       "/"]
             (grid/render-grid
              {:grid-id     grid-id
-              :columns     (issue-columns now ws)
+              :columns     (issue-columns now ws params)
               :rows        rows
               :params      params
               :query       (or query "?page=1")
@@ -455,13 +567,61 @@
                                                        (grid/sort-link base p sk label extra-filters))
                                                      sort-links)))
                                (grid/sort-header base p sort-key header extra-filters th-attrs)))
-              :toolbar     (toolbar params parsed (query/count-matches roots))
+              :toolbar     (toolbar params parsed statuses (query/count-matches roots))
               :pagination  (grid/pagination base params (count roots)
                                             {:unit      "top-level issue"
                                              :page-size page-size
                                              :filters   extra-filters})
               :row-attrs   issue-row-attrs
               :empty-state (empty-state params)})))))))
+
+;; ---------------------------------------------------------------------------
+;; The split's drag handle
+;; ---------------------------------------------------------------------------
+
+(def ^:private resize-min-px
+  "Neither side may be dragged narrower than this. A panel too thin to read is
+   indistinguishable from a broken layout, and a list squeezed to nothing hides
+   the thing the panel is about."
+  240)
+
+(def ^:private resize-step-px 16)
+
+(defn- panel-resizer
+  "The slim bar between the list and the panel. Rung (d) throughout: pointer
+   capture keeps every event on this one element, two signals carry the drag,
+   and `data-style` writes the width onto --mc-panel-w — the data-driven width
+   §7 licenses an inline style for. No glue item, and nothing about it is
+   application state.
+
+   The width is a device fact the server cannot know (§2), so it also survives
+   in localStorage; Datastar 1.0.2 ships no data-persist, and a preference that
+   evaporates on reload is one the user simply stops setting."
+  []
+  (let [clamp (fn [expr] (str "Math.round(Math.min(Math.max(" expr "," resize-min-px "),"
+                              "r.width-" resize-min-px "))"))]
+    [:div.panel-resizer
+     {:role "separator" :aria-orientation "vertical" :tabindex 0
+      :aria-label "Resize the detail panel"
+      :title "Drag (or arrow keys) to resize the panel"
+      "data-init" "$panelw=+(localStorage.getItem('mc-panelw')||0)||0"
+      "data-on:pointerdown" "$pdrag=1;el.setPointerCapture(evt.pointerId)"
+      "data-on:pointermove"
+      (str "if($pdrag){let r=el.parentElement.getBoundingClientRect();"
+           "$panelw=" (clamp "r.right-evt.clientX") "}")
+      "data-on:pointerup" "el.releasePointerCapture(evt.pointerId)"
+      ;; the ONLY place the drag ends: releasePointerCapture fires it, and so
+      ;; does a pointer lost to a window switch — a $pdrag left set would make
+      ;; the bar resize on plain hover
+      "data-on:lostpointercapture"
+      "$pdrag=0;localStorage.setItem('mc-panelw',$panelw)"
+      ;; a drag handle reachable only by pointer is not a control
+      "data-on:keydown"
+      (str "if(evt.key==='ArrowLeft'||evt.key==='ArrowRight'){evt.preventDefault();"
+           "let r=el.parentElement.getBoundingClientRect(),"
+           "w=$panelw||el.nextElementSibling.getBoundingClientRect().width;"
+           "$panelw=" (clamp (str "w+(evt.key==='ArrowLeft'?" resize-step-px ":-" resize-step-px ")"))
+           ";localStorage.setItem('mc-panelw',$panelw)}")}]))
 
 ;; ---------------------------------------------------------------------------
 ;; The issue panel — the #issue-panel morph target (shared renderer)
@@ -613,8 +773,16 @@
                   ;; fast responses never flash. Lives OUTSIDE the morph targets.
                   [:span#busy.busy-indicator
                    {"data-class:loading" "$fetching"} "loading…"]
+                  ;; The split owns the panel width: it is OUTSIDE both morph
+                  ;; targets, so a drag survives every fragment update, and the
+                  ;; custom property it writes cascades into .issue-panel.
                   [:div.issue-split
+                   {:data-signals__ifmissing
+                    (cheshire/generate-string {"panelw" 0 "pdrag" 0})
+                    "data-style" "{'--mc-panel-w': $panelw ? $panelw+'px' : ''}"
+                    "data-attr:data-resizing" "$pdrag?'1':''"}
                    (issue-grid ctx resolved params)
+                   (panel-resizer)
                    (:element @panel)]))))
 
 (defn grid-fragment

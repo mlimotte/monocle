@@ -64,12 +64,19 @@
   --mc-pill-pad-x: 0.55rem;
   --mc-pill-gap: 0.25rem;
 
-  /* detail panel */
+  /* detail panel — --mc-panel-w is the DEFAULT width; a drag on the resizer
+     overrides it on .issue-split (views/panel-resizer) */
   --mc-panel-w: 34rem;
   --mc-panel-min-w: 20rem;
   --mc-panel-border: var(--mc-line);
   --mc-panel-gap: 0.75rem;
   --mc-panel-max-h: calc(100vh - 2rem);
+
+  /* the split's drag handle */
+  --mc-resizer-w: 5px;
+  --mc-resizer-min-h: 4rem;
+  --mc-resizer-bg: var(--mc-line);
+  --mc-resizer-active-bg: var(--mc-link-fg);
 
   /* tree depth — indentation is depth × step (depths 0–2 observed) */
   --mc-tree-indent-step: 1.25rem;
@@ -154,4 +161,20 @@
   --mc-filter-q-min-w: 16rem;
   --mc-filter-select-min-w: 4rem;
   --mc-filter-select-max-w: 10rem;
+
+  /* status checkbox row — one slim line under the choosers */
+  --mc-status-check-gap: 0.9rem;
+  --mc-status-box-size: 0.85rem;
+  --mc-status-row-pad-t: 0.35rem;
+
+  /* tree collapse toggle, left of the id (parents only — no reserved slot) */
+  --mc-tree-toggle-w: 1rem;
+  --mc-tree-toggle-gap: 0.15rem;
+  --mc-tree-toggle-fg: var(--mc-muted-fg);
+  --mc-tree-toggle-hover-fg: var(--mc-link-fg);
+  --mc-tree-toggle-size: 0.8rem;
+
+  /* nav freshness stamp */
+  --mc-asof-fg: var(--mc-muted-fg);
+  --mc-asof-size: var(--mc-font-size-xs);
 }

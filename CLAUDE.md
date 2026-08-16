@@ -171,6 +171,7 @@ What's in it, so you know when you need it:
 | 8 | **Gotchas** — v1.0 colon syntax fails silently, checkbox `checked` morphs by attribute, route-shape changes need `(reset)`, … |
 | 9 | **Master-detail** — two sibling morph targets (list + panel), selection as a `data-class` mirror of one signal, panel-only fetch on row activation, address carries both |
 | 10 | **Click-to-edit** — the per-editor signal scheme (hex-encoded ids), the four states of one field shell, `data-signals__ifmissing` seeding, the CAS baseline, and which interactions are GET vs SSE |
+| 11 | **Set-valued controls and pre-computed toggles** — checkbox rows, the spelling for an empty set, folds as view state, and a pane resizer that costs no glue |
 
 If an interaction doesn't classify onto those, extend the document first — that's a
 design decision, not an implementation detail.

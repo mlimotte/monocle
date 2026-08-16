@@ -43,8 +43,16 @@
 
 (defn flatten-tree
   "Roots → the flat row seq in render order (pre-order walk), each row keeping
-   its :depth. This is the order the grid displays."
-  [roots]
-  (mapcat (fn [{:keys [children] :as issue}]
-            (cons issue (flatten-tree children)))
-          roots))
+   its :depth. This is the order the grid displays.
+
+   `collapsed` is a set of ids whose descendants are OMITTED — the rows are
+   absent from the DOM, not hidden by CSS, so row counts, keyboard navigation,
+   and the rendered document all agree on what is on screen. A collapsed node
+   keeps its own :children, which is what tells the renderer it has a subtree
+   to offer back."
+  ([roots] (flatten-tree roots #{}))
+  ([roots collapsed]
+   (mapcat (fn [{:keys [id children] :as issue}]
+             (cons issue (when-not (contains? collapsed id)
+                           (flatten-tree children collapsed))))
+           roots)))

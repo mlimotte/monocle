@@ -49,3 +49,23 @@
                   (every? #(= (:id root) (:parent %)) (:children root)))
                 roots)
         "children hang under their actual parent")))
+
+(deftest a-collapsed-node-omits-its-subtree-and-nothing-else
+  ;; Collapsing HIDES ROWS FROM THE DOCUMENT, not with CSS: the rows the markup
+  ;; holds are the rows on screen, so keyboard navigation and the rendered table
+  ;; cannot disagree about what is there.
+  (let [roots (tree/assemble [{:id "a"} {:id "a.1" :parent "a"}
+                              {:id "a.1.1" :parent "a.1"}
+                              {:id "b"} {:id "b.1" :parent "b"}])]
+    (is (= ["a" "a.1" "a.1.1" "b" "b.1"] (map :id (tree/flatten-tree roots))))
+    (is (= ["a" "b" "b.1"] (map :id (tree/flatten-tree roots #{"a"})))
+        "the whole subtree goes, not just the immediate children")
+    (is (= ["a" "a.1" "b" "b.1"] (map :id (tree/flatten-tree roots #{"a.1"})))
+        "collapsing mid-tree keeps the ancestors")
+    (is (= (tree/flatten-tree roots) (tree/flatten-tree roots #{"a.1.1" "nope"}))
+        "a leaf and an unknown id change nothing"))
+  (testing "a collapsed node keeps :children — that is what offers the toggle back"
+    (let [rows (tree/flatten-tree (tree/assemble [{:id "a"} {:id "a.1" :parent "a"}])
+                                  #{"a"})]
+      (is (= 1 (count rows)))
+      (is (seq (:children (first rows)))))))
