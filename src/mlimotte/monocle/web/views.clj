@@ -50,6 +50,14 @@
       [:meta {:charset "utf-8"}]
       [:meta {:name "viewport" :content "width=device-width, initial-scale=1"}]
       [:title title]
+      ;; Favicon — raster first, SVG second: a browser that understands SVG
+      ;; icons takes the later one, the rest keep the 32px fallback. Both are
+      ;; the same fixed-palette tile, which is the ONE image the `theme`
+      ;; setting does not reach: it renders in browser chrome, not in the page.
+      [:link {:rel "icon" :type "image/png" :sizes "32x32"
+              :href (assets/asset-href "/img/favicon-32.png")}]
+      [:link {:rel "icon" :type "image/svg+xml"
+              :href (assets/asset-href "/img/favicon.svg")}]
       [:link {:rel "stylesheet" :href pico-cdn}]
       [:link {:rel "stylesheet" :href (assets/asset-href "/css/tokens.css")}]
       [:link {:rel "stylesheet" :href (assets/asset-href "/css/app.css")}]

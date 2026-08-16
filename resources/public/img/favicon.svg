@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Monocle's mark: a lens with a beaded cord, knocked out of a navy tile.
+       The tile carries its own background, so the mark does NOT follow the
+       `theme` setting the way everything else does — a favicon sits in browser
+       chrome, and one fixed palette reads on a light and a dark tab strip
+       alike. Colors are tokens.css's --mc-link-fg and the pinned-label amber. -->
+  <rect x="0" y="0" width="32" height="32" rx="7" fill="#33559e"/>
+  <circle cx="13" cy="13" r="7.4" fill="none" stroke="#ffffff" stroke-width="2.6"/>
+  <circle cx="13" cy="13" r="3.1" fill="#f2c14e"/>
+  <circle cx="20.4" cy="20.6" r="1.7" fill="#ffffff"/>
+  <circle cx="24.0" cy="24.2" r="1.7" fill="#ffffff"/>
+  <circle cx="27.6" cy="27.8" r="1.7" fill="#ffffff"/>
+</svg>

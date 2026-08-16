@@ -196,6 +196,16 @@
     (is (= 1 (count (re-seq #"<h1" html))))
     (is (string/includes? html "Monocle"))))
 
+(deftest the-shell-links-both-favicons
+  ;; The raster comes FIRST so a browser without SVG-icon support keeps it;
+  ;; the SVG wins where it is understood. Both are content-versioned like
+  ;; every other asset, so a redrawn mark is not served from cache.
+  (let [html (views/page-shell {} "Monocle" [:p "body"])]
+    (is (re-find #"<link href=\"/assets/img/favicon-32\.png\?v=\d+\"[^>]*rel=\"icon\"" html))
+    (is (re-find #"<link href=\"/assets/img/favicon\.svg\?v=\d+\"[^>]*rel=\"icon\"" html))
+    (is (< (string/index-of html "favicon-32.png") (string/index-of html "favicon.svg"))
+        "the PNG is declared before the SVG")))
+
 (deftest the-notice-region-is-outside-both-morph-targets
   ;; FR-009a. A close dismisses the panel and refreshes the list, so a notice
   ;; rendered inside either would be destroyed by the write that produced it.
