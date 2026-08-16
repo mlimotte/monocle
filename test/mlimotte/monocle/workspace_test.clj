@@ -190,3 +190,19 @@
       (spit f (json/generate-string {:version 1 :workspaces []}))
       (is (nil? (:pinned-labels (workspace/read-config
                                  {:file f :default-workspace no-launch-dir})))))))
+
+(deftest the-theme-rides-on-the-same-parse-too
+  (let [dir (temp-workspace!)
+        f   (str dir "/reg.json")]
+    (spit f (json/generate-string {:version 1 :workspaces [] :theme "dark"}))
+    (is (= "dark" (:theme (workspace/read-config
+                           {:file f :default-workspace no-launch-dir})))
+        "RAW — web/theme decides what a theme may be")
+    (testing "an unusable value still arrives untouched; the gate is downstream"
+      (spit f (json/generate-string {:version 1 :workspaces [] :theme "neon"}))
+      (is (= "neon" (:theme (workspace/read-config
+                             {:file f :default-workspace no-launch-dir})))))
+    (testing "and an unconfigured file is simply nil"
+      (spit f (json/generate-string {:version 1 :workspaces []}))
+      (is (nil? (:theme (workspace/read-config
+                         {:file f :default-workspace no-launch-dir})))))))

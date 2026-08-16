@@ -1,23 +1,44 @@
 /* Design tokens — Monocle.
    Every color, spacing value, font size, and radius used by app.css lives here
    as a custom property. NEVER introduce a literal in a component style — add a
-   token first (docs/ui-conventions.md §Styling). */
+   token first (docs/ui-conventions.md §Styling).
+
+   ── Light and dark live on the same line ───────────────────────────────────
+   Every color token is `light-dark(<light>, <dark>)`, resolved against the
+   USED color-scheme declared just below. There is no second palette block: a
+   token added with only one value is visibly half-written, where a duplicated
+   dark block silently keeps the light value forever. Only a token whose value
+   is not a color needs a rule of its own (the select caret, at the bottom).
+
+   The three states are exactly the three values of `theme` in the user's
+   `local/monocle.json` (web/theme): no `data-theme` attribute means "follow
+   the OS", and `light`/`dark` pin it. Those same selectors drive Pico, which
+   is why the attribute — not a class — carries it. */
 :root {
+  /* `light dark` = follow the OS. The two rules under it pin the scheme when
+     the config asked for one; they are what `light-dark()` reads, and Pico
+     reads the same attribute for its own variables. */
+  color-scheme: light dark;
+
   /* text */
-  --mc-fg: #1b1f2a;
-  --mc-muted-fg: #667;
-  --mc-link-fg: #33559e;
+  --mc-fg: light-dark(#1b1f2a, #c9cfda);
+  --mc-muted-fg: light-dark(#667, #8b93a3);
+  --mc-link-fg: light-dark(#33559e, #6cb1f5);
 
-  /* surfaces */
-  --mc-bg: #ffffff;
-  --mc-surface-bg: #f4f5f9;
-  --mc-hover-bg: #f0f3fb;
-  --mc-line: #dde1ea;
+  /* surfaces — the dark background is Pico's own (#13171f), so the page and
+     the controls Pico styles sit on one surface rather than two near-misses */
+  --mc-bg: light-dark(#ffffff, #13171f);
+  --mc-surface-bg: light-dark(#f4f5f9, #1b212c);
+  --mc-hover-bg: light-dark(#f0f3fb, #232b3a);
+  /* the dark rule is proportionally STRONGER than the light one (1.6:1 on its
+     background vs 1.3:1): a hairline that reads on white disappears on ink */
+  --mc-line: light-dark(#dde1ea, #333d4d);
 
-  /* status */
-  --mc-status-ok-fg: #1a7a2e;
-  --mc-status-warn-fg: #d9a400;
-  --mc-status-error-fg: #b00020;
+  /* status — the dark trio is lightened until each clears 4.5:1 on --mc-bg;
+     the light hues cannot simply be reused, they sit at 1.5–2:1 there */
+  --mc-status-ok-fg: light-dark(#1a7a2e, #58cc7f);
+  --mc-status-warn-fg: light-dark(#d9a400, #e0b545);
+  --mc-status-error-fg: light-dark(#b00020, #f2777f);
 
   /* spacing / metrics */
   --mc-hairline: 1px;
@@ -35,8 +56,12 @@
   --mc-pop-z: 20;
   --mc-dialog-w: 30rem;
   --mc-dialog-max-w: 90vw;
-  --mc-shadow: 0 4px 16px rgba(27, 31, 42, 0.18);
-  --mc-backdrop: rgb(0 0 0 / 0.25);
+  /* the shadow's COLOR is split out because `light-dark()` takes colors, not
+     whole shadow values; on a dark surface a tinted shadow reads as haze, so
+     the dark half is plain black and deeper */
+  --mc-shadow-color: light-dark(rgba(27, 31, 42, 0.18), rgb(0 0 0 / 0.6));
+  --mc-shadow: 0 4px 16px var(--mc-shadow-color);
+  --mc-backdrop: light-dark(rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.55));
 
   /* density — compact controls and table cells */
   --mc-control-pad-y: 0.3rem;
@@ -47,7 +72,10 @@
   --mc-title-col-w: 58%;
   --mc-type-icon-size: 1.05rem;
 
-  /* selects: custom caret replacing the default arrow (color = muted-fg) */
+  /* selects: custom caret replacing the default arrow (color = muted-fg).
+     The stroke is baked into the data URI, so this is the ONE token the theme
+     cannot switch with `light-dark()` — the dark value is a rule of its own at
+     the bottom of this file. Keep the two in step. */
   --mc-select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23667' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
   --mc-select-caret-size: 0.6rem;
   --mc-select-caret-gutter: 1rem; /* room kept right of the text for the caret */
@@ -57,8 +85,8 @@
   --mc-line-height-stacked: 1.3; /* two lines stacked in one cell (the date) */
 
   /* label pill */
-  --mc-pill-bg: #e8ecf6;
-  --mc-pill-fg: #33436e;
+  --mc-pill-bg: light-dark(#e8ecf6, #232c3d);
+  --mc-pill-fg: light-dark(#33436e, #b8c4dc);
   --mc-pill-radius: 999px;
   --mc-pill-pad-y: 0.1rem;
   --mc-pill-pad-x: 0.55rem;
@@ -67,10 +95,13 @@
   /* pinned labels (config :monocle-pinned-labels). The default pill for one
      the config gave no color; a configured color overrides --mc-pill-bg/-fg
      INLINE on the element, which is why these two are ordinary tokens. */
-  --mc-pill-pinned-bg: #dfe4f2;
-  --mc-pill-pinned-fg: #1f2c55;
+  --mc-pill-pinned-bg: light-dark(#dfe4f2, #2d3852);
+  --mc-pill-pinned-fg: light-dark(#1f2c55, #cddaf5);
   /* ink for a configured background, picked server-side from its luminance
-     (web/labels) — "on a dark background" / "on a light one" */
+     (web/labels) — "on a dark background" / "on a light one".
+     THE ONE PAIR THE THEME MUST NOT SWAP: a `#f5c542` pill is still yellow in
+     dark mode, so its ink still has to be dark. These name a contrast against
+     the CONFIGURED color, not against the page. */
   --mc-pill-ink-light: #ffffff;
   --mc-pill-ink-dark: #1b1f2a;
   /* the panel's quick-add chooser: narrow enough to sit beside the text field */
@@ -94,15 +125,15 @@
   --mc-tree-indent-step: 1.25rem;
 
   /* context rows (shown only as ancestors of a match, FR-002f) */
-  --mc-context-row-fg: #99a;
+  --mc-context-row-fg: light-dark(#99a, #6b7488);
 
   /* busy indicator */
   --mc-busy-delay: 300ms;
   --mc-busy-fade: 120ms;
-  --mc-busy-fg: #33559e;
+  --mc-busy-fg: light-dark(#33559e, #6cb1f5);
 
   /* row selection */
-  --mc-selected-row-bg: #e3ebfb;
+  --mc-selected-row-bg: light-dark(#e3ebfb, #22314c);
 
   /* click-to-edit — the field shell and its four states (002) */
   --mc-field-gap: 0.35rem;
@@ -134,7 +165,7 @@
   --mc-field-msg-size: var(--mc-font-size-xs);
 
   /* conflict block — both values, and two ways out (FR-002a) */
-  --mc-conflict-bg: #fdf4e0;
+  --mc-conflict-bg: light-dark(#fdf4e0, #2e2713);
   --mc-conflict-accent: var(--mc-status-warn-fg);
   --mc-conflict-pad: 0.5rem;
   --mc-conflict-accent-w: 3px;
@@ -166,9 +197,9 @@
   --mc-notice-pad-x: 0.7rem;
   --mc-notice-gap: 0.5rem;
   --mc-notice-accent-w: 3px;
-  --mc-notice-ok-bg: #e9f5ec;
+  --mc-notice-ok-bg: light-dark(#e9f5ec, #142a1c);
   --mc-notice-ok-accent: var(--mc-status-ok-fg);
-  --mc-notice-warn-bg: #fdf4e0;
+  --mc-notice-warn-bg: light-dark(#fdf4e0, #2e2713);
   --mc-notice-warn-accent: var(--mc-status-warn-fg);
 
   /* grid chrome */
@@ -192,4 +223,29 @@
   /* nav freshness stamp */
   --mc-asof-fg: var(--mc-muted-fg);
   --mc-asof-size: var(--mc-font-size-xs);
+}
+
+/* ── the theme, pinned ────────────────────────────────────────────────────── */
+/* `theme: "light"` / `"dark"` in the user's config file. `"system"` emits NO
+   attribute, so neither rule matches and `:root`'s `light dark` above follows
+   the OS — which is also the only spelling Pico reads that way. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* The select caret, again — the one token `light-dark()` cannot carry, because
+   its stroke is baked into a data URI. Both selectors are needed: pinned dark,
+   and system-following dark. Same geometry as the light caret, muted-fg ink. */
+:root[data-theme="dark"] {
+  --mc-select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238b93a3' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --mc-select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238b93a3' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  }
 }

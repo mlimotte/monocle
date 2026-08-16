@@ -115,6 +115,7 @@
 
      {:workspaces    [{:path :label :reachable?} …]  ; file order
       :pinned-labels <raw `pinnedLabels` value>      ; validated by the caller
+      :theme         <raw `theme` value>             ; validated by the caller
       :document      <the whole parsed map>          ; for the write path
       :error         s?}
 
@@ -123,9 +124,9 @@
    touched. Read on EVERY request, like the workspace list it carries, so an
    edit to the file shows up without a restart.
 
-   `pinnedLabels` is returned RAW: what a pinned label may be — and which
-   colors are safe to render — belongs with the code that renders one
-   (`web/labels`), not with the code that parses JSON."
+   Settings are returned RAW: what a pinned label may be — and which colors
+   are safe to render — belongs with the code that renders one (`web/labels`,
+   `web/theme`), not with the code that parses JSON."
   [{:keys [file default-workspace]}]
   (let [f      (io/file file)
         parsed (when (.exists f)
@@ -142,6 +143,7 @@
              ;; that silently does nothing because of a hyphen is the exact
              ;; failure this setting must not have
              :pinned-labels (or (:pinnedLabels document) (:pinned-labels document))
+             :theme         (:theme document)
              :document      document}
       malformed (assoc :error (str file " could not be read: " malformed)))))
 

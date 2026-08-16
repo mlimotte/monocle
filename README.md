@@ -29,6 +29,7 @@ everything else in the file is left alone.
 ```json
 {
   "version": 1,
+  "theme": "dark",
   "workspaces": [
     { "path": "~/projects/monocle", "label": "monocle" }
   ],
@@ -39,6 +40,10 @@ everything else in the file is left alone.
   ]
 }
 ```
+
+`theme` is `"light"` (the default), `"dark"`, or `"system"` to follow the OS setting
+(`"auto"` works too). Anything else falls back to light. Like every other setting here it
+takes effect on the next page load — reload the tab, no restart.
 
 `pinnedLabels` are the labels your workflows actually turn on: they lead every label
 chooser (the panel's quick-add, the list's label filter) and get their own pill. An

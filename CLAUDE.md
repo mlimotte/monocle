@@ -112,6 +112,7 @@ One process, one composition root.
 | `mlimotte.monocle.web.editors` | Click-to-edit **rendering**: signal naming, the field classification, the one function that stamps a field's four states. Knows nothing about `bd` |
 | `mlimotte.monocle.web.writes` | The write **handlers**: field commit, close, create, label. Owns the SSE responses and the re-read-and-re-render loop |
 | `mlimotte.monocle.web.labels` | Pinned labels: the pill (configured color + computed ink), the ordering, and the grouped chooser options. Everything the UI does with the config file's `pinnedLabels`, `normalize` included |
+| `mlimotte.monocle.web.theme` | The color scheme: the config file's `theme` → the one `data-theme` attribute on `<html>` that selects the dark half of every token and flips Pico. `"system"` is the attribute's ABSENCE |
 | `mlimotte.monocle.web.datastar` | Datastar↔Ring transport, both directions (`read-signals`, `html-fragment`, `sse-response`, `patch!`) |
 | `mlimotte.monocle.web.assets` | Content-versioned asset URLs; the pinned Datastar bundle |
 | `mlimotte.monocle.web.kvstore` | Ephemeral server-owned UI state (TTL KV protocol, atom impl) |
@@ -173,7 +174,7 @@ What's in it, so you know when you need it:
 | 9 | **Master-detail** — two sibling morph targets (list + panel), selection as a `data-class` mirror of one signal, panel-only fetch on row activation, address carries both |
 | 10 | **Click-to-edit** — the per-editor signal scheme (hex-encoded ids), the four states of one field shell, `data-signals__ifmissing` seeding, the CAS baseline, and which interactions are GET vs SSE |
 | 11 | **Set-valued controls and pre-computed toggles** — checkbox rows, the spelling for an empty set, folds as view state, and a pane resizer that costs no glue |
-| 12 | **Values a user's config makes significant** — put a hand-edited setting where the user looks (`local/monocle.json`) and rewrite only your own key, significant values lead a chooser in their own group, a configured color is the inline-style exception and its ink is computed |
+| 12 | **Values a user's config makes significant** — put a hand-edited setting where the user looks (`local/monocle.json`) and rewrite only your own key, significant values lead a chooser in their own group, a configured color is the inline-style exception and its ink is computed, and the theme re-skins everything through one `data-theme` attribute |
 
 If an interaction doesn't classify onto those, extend the document first — that's a
 design decision, not an implementation detail.

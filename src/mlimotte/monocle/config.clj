@@ -50,7 +50,7 @@
 
 (def CONFIG_FILE
   "The user's own config file (FR-013): the workspace registry plus the
-   settings Monocle only reads, such as `pinnedLabels`. Not issue data, and
+   settings Monocle only reads, such as `pinnedLabels` and `theme`. Not issue data, and
    not read here — `workspace/read-config` parses it on every request, so an
    edit takes effect without a restart. This var is only the PATH."
   (or (cget :monocle-config-file) "local/monocle.json"))

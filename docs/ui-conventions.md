@@ -146,6 +146,12 @@ the server.
   widths). State-dependent styling is a class + CSS, driven by `data-class`/`data-attr`
   when it tracks a signal.
 - Base typography comes from Pico classless; Monocle's own layer sits on top.
+- **Every color token carries both themes on one line**, as
+  `light-dark(<light>, <dark>)`, resolved against the `color-scheme` declared in
+  `tokens.css`. There is no second palette block to keep in step: a token added with one
+  value is visibly half-written. Only a token whose value is not a color needs a rule of
+  its own — today that is the select caret, whose stroke is baked into a data URI. See
+  §12 for how the theme is chosen and stamped.
 
 ## 8. Gotchas (hard-won elsewhere — believe them)
 
@@ -482,3 +488,32 @@ must not blank the page. Anything a chooser can render (a
 label name, a value text) is still ordinary escaped HTML — and still never interpolated
 into a generated expression: the quick-add `<select>` moves the chosen value into a
 signal the server named (§11) and posts the same URL the free-text field posts.
+
+### A setting that re-skins everything is still one attribute
+
+Added 2026-08-16 (dark mode). `theme` (`"light"` / `"dark"` / `"system"`) is a second
+setting in the same file, read off the same parse, normalized by one gate
+(`theme/normalize`) — everything above applies unchanged. What is worth stating is how
+little it touches:
+
+**The whole mechanism is `data-theme` on `<html>`.** It selects the dark half of every
+token AND flips Pico, whose dark rules the app would otherwise have to fight. No
+namespace branches on the theme, no fragment carries it, no signal holds it. That only
+works because §7 is actually true: one color literal in `app.css` would keep its light
+value in dark mode, and exactly that one component would look wrong.
+
+**A "follow the OS" option is spelled by the attribute being ABSENT.** Pico's auto rule
+is `:root:not([data-theme])`, so `data-theme="system"` — the obvious spelling — silently
+pins the page to light. `tokens.css` mirrors the same selector. This is why the gate
+returns attributes to merge rather than a string to stamp: "no attribute" has to be
+expressible.
+
+**Default to what the app already looked like.** `"light"`, not `"system"`: a default
+that repaints an unconfigured user's app when their OS flips is the surprise the setting
+exists to put them in charge of.
+
+**A configured color does not belong to a theme.** The pinned-pill ink pair
+(`--mc-pill-ink-light` / `--mc-pill-ink-dark`) is the one pair that must NOT switch: a
+`#f5c542` pill is still yellow in dark mode, so its ink is still dark. Those tokens name
+a contrast against the *configured* color, not against the page — the same reason the
+ink is computed rather than configured.

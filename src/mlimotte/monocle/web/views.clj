@@ -26,6 +26,7 @@
             [mlimotte.monocle.web.issue-panel :as panel]
             [mlimotte.monocle.web.labels :as labels]
             [mlimotte.monocle.web.nav :as nav]
+            [mlimotte.monocle.web.theme :as theme]
             [mlimotte.monocle.workspace :as workspace]))
 
 (def ^:private pico-cdn
@@ -33,12 +34,18 @@
 
 (defn page-shell
   "Wrap body content in a full HTML document: Pico classless for base typography,
-   then the Monocle token layer + stylesheet, then Datastar."
-  [title & body]
+   then the Monocle token layer + stylesheet, then Datastar.
+
+   `opts` carries `:theme` — the user's configured color scheme, already
+   normalized (`web/theme`). It reaches the document as an attribute on
+   `<html>` and nowhere else: that one attribute selects the dark token block
+   in `tokens.css` AND flips Pico, and for `\"system\"` it is absent, which is
+   the only spelling either of them reads as \"follow the OS\"."
+  [{:keys [theme]} title & body]
   (str
    (h/html
     (hu/raw-string "<!DOCTYPE html>")
-    [:html {:lang "en" :data-theme "light"}
+    [:html (merge {:lang "en"} (theme/html-attrs (theme/normalize theme)))
      [:head
       [:meta {:charset "utf-8"}]
       [:meta {:name "viewport" :content "width=device-width, initial-scale=1"}]
@@ -73,11 +80,11 @@
        body]]])))
 
 (defn render-html
-  "Ring response wrapping `body` in the page shell."
-  [title & body]
+  "Ring response wrapping `body` in the page shell. `opts` goes to `page-shell`."
+  [opts title & body]
   {:status  200
    :headers {"Content-Type" "text/html; charset=utf-8"}
-   :body    (apply page-shell title body)})
+   :body    (apply page-shell opts title body)})
 
 ;; ---------------------------------------------------------------------------
 ;; The notice region — the #notice morph target (shell-level)
@@ -715,10 +722,11 @@
    cookie (docs/decisions.md 2026-08-13). An unresolvable ?ws is left in the
    params as submitted: the address keeps saying what was asked for.
 
-   `:pinned` rides along because it comes out of the SAME parse of the same
-   file — the user's config file holds both — so carrying it costs no extra
-   read, and an edit to it takes effect on the next request like the workspace
-   list does."
+   `:pinned` and `:theme` ride along because they come out of the SAME parse of
+   the same file — the user's config file holds all three — so carrying them
+   costs no extra read, and an edit takes effect on the next request like the
+   workspace list does. `:theme` stays RAW: its one consumer is `page-shell`,
+   so that is where the single normalize gate belongs."
   [ctx req]
   (let [params     (view-params req)
         reg-cfg    (:workspace/registry ctx)
@@ -729,6 +737,7 @@
      :registry   registry
      :selectable selectable
      :pinned     (labels/normalize (:pinned-labels registry))
+     :theme      (:theme registry)
      :ws         ws
      :unknown-ws unknown-ws}))
 
@@ -761,7 +770,7 @@
         ;; share nothing, so the panel's call overlaps the grid's instead of
         ;; queueing behind it; with no issue open the panel does no I/O at all.
         panel (future (issue-panel ctx resolved params))]
-    (render-html "Monocle"
+    (render-html (select-keys resolved [:theme]) "Monocle"
                  (nav/top-nav selectable ws
                               (merge {:error (:error registry)} nav-opts))
                  ;; between the nav and the split: full width, outside both
@@ -821,7 +830,7 @@
         id     (get-in req [:path-params :id])
         params (assoc params :issue id)
         {:keys [element found?]} (issue-panel ctx resolved params :standalone? true)]
-    (-> (render-html (or id "Monocle")
+    (-> (render-html (select-keys resolved [:theme]) (or id "Monocle")
                      (nav/top-nav selectable ws
                                   {:error (:error registry)})
                      (notice nil)

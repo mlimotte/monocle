@@ -190,7 +190,7 @@
 (deftest every-page-has-one-h1
   ;; The visible title was removed by design; a document with no h1 leaves
   ;; screen-reader heading navigation starting at the panel's h3.
-  (let [html (views/page-shell "Monocle" [:p "body"])]
+  (let [html (views/page-shell {} "Monocle" [:p "body"])]
     (is (= 1 (count (re-seq #"<h1" html))))
     (is (string/includes? html "Monocle"))))
 
@@ -227,7 +227,7 @@
   ;; FR-008 / glue item 3. The beforeunload listener reads an ATTRIBUTE so the
   ;; signal name stays server-owned; <body> never morphs, so an open editor's
   ;; warning survives every fragment update.
-  (let [html (views/page-shell "Monocle" [:p "body"])]
+  (let [html (views/page-shell {} "Monocle" [:p "body"])]
     (is (string/includes? html "data-attr:data-dirty"))
     (is (string/includes? html "$dcount"))
     (is (< (string/index-of html "data-attr:data-dirty") (string/index-of html "<main")))))
@@ -400,7 +400,7 @@
 (deftest the-freshness-stamp-is-seeded-before-the-nav-that-reads-it
   ;; $asof/$now are evaluated by the nav, which the shell renders first — a
   ;; seed that arrived later would render the phrase off an absent signal.
-  (let [html (views/page-shell "Monocle" [:p "body"])]
+  (let [html (views/page-shell {} "Monocle" [:p "body"])]
     (is (re-find #"<body[^>]*data-signals__ifmissing" html))
     (is (re-find #"<body[^>]*&quot;asof&quot;" html))
     (is (re-find #"<body[^>]*&quot;now&quot;" html)))

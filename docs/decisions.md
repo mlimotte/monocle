@@ -654,3 +654,44 @@ than it otherwise would. Two spellings (`pinnedLabels`, `pinned-labels`) are acc
 because a config that silently does nothing over a hyphen is the exact failure this
 setting must not have. And the env-layer route to this setting is gone: it can no longer
 be overridden by an env var for a one-off run.
+
+## 2026-08-16 — Dark mode is a config setting, one HTML attribute, and `light-dark()`
+
+**Decision.** `theme` in `local/monocle.json` takes `"light"`, `"dark"` or `"system"`
+(`"auto"` accepted as a synonym), defaulting to `"light"`. `web/theme` is the single gate:
+it normalizes the raw value and returns the `<html>` attributes to merge —
+`data-theme="dark"`, `data-theme="light"`, or **nothing at all** for `"system"`. Every
+color token in `tokens.css` becomes `light-dark(<light>, <dark>)`, resolved against a
+`color-scheme` the file declares itself (`light dark` on `:root`, pinned by
+`:root[data-theme="light"|"dark"]`). Nothing else in the codebase branches on the theme.
+
+**Why.** The one attribute does two jobs: it selects the dark half of every token and it
+flips Pico, whose own rules key off the same `data-theme`. Any other mechanism (a class, a
+signal, a stylesheet swap) leaves Pico light while the app goes dark and turns the whole
+feature into a fight with the base layer. It cost nothing because §7 of ui-conventions was
+already enforced — `app.css` holds no color literal, so re-pointing the tokens re-skins
+the entire app. Verified in a browser across all three states, including forced light on a
+dark OS; every text element on the list and panel clears 4.5:1.
+
+`light-dark()` rather than a duplicated dark block: a second block of ~25 declarations
+drifts, and the failure is silent — a token added to `:root` alone simply keeps its light
+value forever, and nobody notices until they open the app at night. Both halves on one
+line make a half-written token visible in the diff that adds it.
+
+**Cost.** `light-dark()` takes colors only, so `--mc-shadow` had to be split into
+`--mc-shadow-color` plus a shape, and `--mc-select-caret` — an SVG data URI with the
+stroke baked in — cannot use it at all: it is duplicated into two selectors
+(`[data-theme="dark"]` and `prefers-color-scheme` + `:root:not([data-theme])`), the only
+place in the file where the palette exists twice. `light-dark()` also pins the app to
+browsers from 2024 on, which a local-only tool can afford and a shipped one might not.
+
+`"system"` being spelled by the ABSENCE of the attribute is a trap worth stating: the
+obvious `data-theme="system"` silently pins the page to light, because Pico's auto rule
+is `:root:not([data-theme])`. And `page-shell` grew an opts map as its first argument —
+two call sites and three tests — where before it took only a title.
+
+The default stays `"light"` rather than `"system"`, so an unconfigured user sees exactly
+what they saw before; the price is that dark mode is opt-in even for someone whose OS has
+been dark for years. `--mc-pill-ink-light` / `--mc-pill-ink-dark` are deliberately NOT
+theme-switched: they name a contrast against a configured pill color, which is the same
+color in both themes.
