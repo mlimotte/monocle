@@ -42,16 +42,23 @@
 ;; ── label pills (FR-002a) ───────────────────────────────────────────────────
 
 (deftest label-pills-are-discrete-badges
-  (let [out (render (grid/label-pills ["US1" "setup"]))]
+  (let [out (render (grid/label-pills nil ["US1" "setup"]))]
     (is (= 2 (count (re-seq #"label-pill\"" out))) "one badge per label")
     (is (not (string/includes? out "US1, setup")) "not a comma-joined string")))
 
 (deftest no-labels-renders-nothing
-  (is (nil? (grid/label-pills nil)) "bd omits the key entirely — no placeholder")
-  (is (nil? (grid/label-pills []))))
+  (is (nil? (grid/label-pills nil nil)) "bd omits the key entirely — no placeholder")
+  (is (nil? (grid/label-pills nil []))))
 
 (deftest label-text-is-escaped
-  (is (string/includes? (render (grid/label-pills ["<script>"])) "&lt;script&gt;")))
+  (is (string/includes? (render (grid/label-pills nil ["<script>"])) "&lt;script&gt;")))
+
+(deftest a-pinned-label-is-marked-and-sorted-first-in-the-list-too
+  (let [out (render (grid/label-pills [{:name "polish" :color "#f5c542"}]
+                                      ["setup" "polish"]))]
+    (is (string/includes? out "label-pill pinned"))
+    (is (string/includes? out "--mc-pill-bg:#f5c542"))
+    (is (< (string/index-of out "polish") (string/index-of out "setup")))))
 
 ;; ── tree depth classes (FR-002d) ────────────────────────────────────────────
 

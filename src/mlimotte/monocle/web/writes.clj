@@ -556,13 +556,14 @@
   [ctx req]
   (let [qp   (:query-params req)
         id   (get qp "id")
-        {:keys [ws]} (views/resolve-request ctx req)
+        {:keys [ws pinned]} (views/resolve-request ctx req)
         bd   (:beads/client ctx)
         res  (client/show-issue bd (:path ws) id)]
     (datastar/html-fragment
      (editors/label-block {:id id :ws (:path ws)}
                           (when (:ok? res) (:labels (issue/parse-show (:out res))))
                           {:editable?   (boolean (:reachable? ws))
+                           :pinned      pinned
                            :suggestions (suggestions-for bd (:path ws) :labels)}))))
 
 (defn label-op
@@ -589,7 +590,7 @@
         p       #(let [v (get qp %)] (when-not (string/blank? v) v))
         id      (p "id")
         op      (p "op")
-        {:keys [ws unknown-ws]} (views/resolve-request ctx req)
+        {:keys [ws unknown-ws pinned]} (views/resolve-request ctx req)
         signals (datastar/read-signals req)
         bd      (:beads/client ctx)
         tgt     {:id id :ws (:path ws)}
@@ -601,6 +602,7 @@
         block   (fn [labels message]
                   {:element (editors/label-block tgt labels
                                                  {:editable? (boolean (:reachable? ws))
+                                                  :pinned    pinned
                                                   :message   message})})
         current (fn [] (let [r (client/show-issue bd (:path ws) id)]
                          (when (:ok? r) (:labels (issue/parse-show (:out r))))))]

@@ -4,7 +4,8 @@
    renders when there is no table to show. No real bd — a bd-bin that cannot be
    spawned is enough to prove WHICH client config reached the process boundary,
    and the workspace states must not reach it at all."
-  (:require [clojure.java.io :as io]
+  (:require [cheshire.core :as json]
+            [clojure.java.io :as io]
             [clojure.string :as string]
             [clojure.test :refer [deftest is testing]]
             [hiccup2.core :as h]
@@ -57,6 +58,53 @@
         html (render (views/issue-grid (ctx) {:ws ws} {:page 1}))]
     (is (string/includes? html missing-bd)
         "the CONFIGURED binary is the one that was spawned")))
+
+(deftest the-pinned-labels-come-out-of-the-users-config-file
+  ;; The whole point of the setting is that it is EDITED, in a file, by the
+  ;; user — so the wiring test is "write it in the file, see it on the resolved
+  ;; request", not "the graph has a key".
+  (let [dir (temp-workspace!)
+        f   (str (Files/createTempDirectory "monocle-cfg" (make-array FileAttribute 0))
+                 "/monocle.json")]
+    (spit f (json/generate-string
+             {:version 1
+              :workspaces [{:path dir :label "t"}]
+              :pinnedLabels [{:name "polish" :color "#F5C542"} "agent-candidate"]}))
+    (let [ctx      {:beads/client {:bd-bin missing-bd :timeout-ms 1000}
+                    :workspace/registry {:file f :default-workspace "/nonexistent/x"}
+                    :page-size 40}
+          resolved (views/resolve-request ctx {:request-method :get
+                                               :query-params {"ws" dir} :cookies {}})]
+      (is (= [{:name "polish" :color "#f5c542"} {:name "agent-candidate"}]
+             (:pinned resolved))
+          "read, normalised, and carried on the resolved request")
+      (is (= dir (:path (:ws resolved))) "off the SAME parse as the workspace list")))
+  (testing "no pinnedLabels key is simply no pinned labels"
+    (let [f (str (Files/createTempDirectory "monocle-cfg" (make-array FileAttribute 0))
+                 "/monocle.json")]
+      (spit f (json/generate-string {:version 1 :workspaces []}))
+      (is (= [] (:pinned (views/resolve-request
+                          {:workspace/registry {:file f :default-workspace "/nonexistent/x"}}
+                          {:request-method :get :query-params {} :cookies {}})))))))
+
+(deftest the-label-filter-leads-with-the-pinned-labels
+  ;; FR-024c's chooser, with the user's workflow labels lifted out of the long
+  ;; tail. Both groups are <optgroup>s: position alone does not say why the
+  ;; first two are first.
+  (let [issues [{:labels ["zebra" "polish"]} {:labels ["apple"]}]
+        html   (render (#'views/toolbar {:page 1} issues ["open"] 2
+                                        [{:name "polish"} {:name "flaky"}]))
+        pinned (second (re-find #"<optgroup label=\"Pinned\">(.*?)</optgroup>" html))]
+    (is (some? pinned) "a Pinned group exists")
+    (is (string/includes? pinned "polish"))
+    (is (string/includes? pinned "flaky") "offered even with nothing carrying it")
+    (is (< (string/index-of html "Pinned") (string/index-of html "In use")))
+    (is (= 1 (count (re-seq #"value=\"polish\"" html)))
+        "a pinned label is not repeated in the in-use group"))
+  (testing "with nothing configured the chooser is the flat list it always was"
+    (let [html (render (#'views/toolbar {:page 1} [{:labels ["apple"]}] ["open"] 1 nil))]
+      (is (not (string/includes? html "optgroup label=\"Pinned\"")))
+      (is (string/includes? html "value=\"apple\"")))))
 
 (deftest the-panel-refuses-an-unreachable-workspace
   ;; FR-012, the same guard the grid applies: without it bd spawns inside a
@@ -194,7 +242,7 @@
     (is (string/includes? html "issue-grid")))
   (let [render-title (:render (nth (#'views/issue-columns (java.time.Instant/now)
                                                           {:path "/ws" :reachable? true}
-                                                          {:page 1})
+                                                          {:page 1} nil)
                                    2))
         html (render (render-title {:id "mono-1" :title "a title" :type "task"}))]
     (is (string/includes? html "field-edit-reveal") "revealed, not permanent (dense list)")
@@ -205,7 +253,7 @@
   (testing "FR-007: an unreachable workspace renders no pencil at all"
     (let [render-title (:render (nth (#'views/issue-columns (java.time.Instant/now)
                                                             {:path "/ws" :reachable? false}
-                                                            {:page 1})
+                                                            {:page 1} nil)
                                      2))
           html (render (render-title {:id "mono-1" :title "a title"}))]
       (is (not (string/includes? html "field-edit")))

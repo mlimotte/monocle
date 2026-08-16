@@ -1,13 +1,18 @@
 (ns mlimotte.monocle.workspace
-  "Workspace registry: canonicalize submitted paths, validate them, and read
-   the user-owned registry file (local/monocle.json). A workspace is identified
-   by its CANONICAL path — ~ expanded, absolute, symlinks resolved, no trailing
-   separator (FR-015a); the stored label is presentation only (FR-015b).
+  "The user's config file, `local/monocle.json`, and the workspace identity
+   rules. The file holds the workspace registry AND user settings Monocle only
+   ever reads (`pinnedLabels`); this namespace is the one place that parses or
+   writes it. A workspace is identified by its CANONICAL path — ~ expanded,
+   absolute, symlinks resolved, no trailing separator (FR-015a); the stored
+   label is presentation only (FR-015b).
 
    Reading never creates or repairs the file: a missing file yields the launch
    directory as the sole workspace, and a malformed file is reported, left
    byte-identical on disk, and never written over. `add-workspace!` is the
-   write path — the only mutation Monocle performs outside Beads (FR-025)."
+   write path — the only mutation Monocle performs outside Beads (FR-025) —
+   and it rewrites ONLY the `workspaces` key: the rest of the document is the
+   user's, and losing a setting to an unrelated action is not an acceptable
+   cost of adding a workspace."
   (:require [cheshire.core :as json]
             [clojure.java.io :as io]
             [clojure.string :as string])
@@ -104,25 +109,40 @@
        :label      (or label (default-label p))
        :reachable? (beads-workspace? p)})))
 
-(defn read-registry
-  "Read the workspace list. `registry` is the component config
-   {:file path :default-workspace dir}. Returns {:workspaces [...] :error s?}
-   with each workspace as {:path :label :reachable?} in file order. Missing
-   file → the launch directory as the sole workspace (file NOT created).
-   Malformed file → the same fallback plus :error; the file is never touched."
+(defn read-config
+  "Read the user's config file. `registry` is the component config
+   {:file path :default-workspace dir}. Returns
+
+     {:workspaces    [{:path :label :reachable?} …]  ; file order
+      :pinned-labels <raw `pinnedLabels` value>      ; validated by the caller
+      :document      <the whole parsed map>          ; for the write path
+      :error         s?}
+
+   Missing file → the launch directory as the sole workspace (file NOT
+   created). Malformed file → the same fallback plus :error; the file is never
+   touched. Read on EVERY request, like the workspace list it carries, so an
+   edit to the file shows up without a restart.
+
+   `pinnedLabels` is returned RAW: what a pinned label may be — and which
+   colors are safe to render — belongs with the code that renders one
+   (`web/labels`), not with the code that parses JSON."
   [{:keys [file default-workspace]}]
   (let [f      (io/file file)
         parsed (when (.exists f)
                  (try (json/parse-string (slurp f) true)
                       (catch Exception e {::malformed (ex-message e)})))
         malformed (::malformed parsed)
-        entries   (when (and parsed (not malformed))
-                    (:workspaces parsed))
-        stored    (into [] (keep registry-entry) entries)]
+        document  (when (and (map? parsed) (not malformed)) parsed)
+        stored    (into [] (keep registry-entry) (:workspaces document))]
     (cond-> {:workspaces (if (seq stored)
                            stored
                            (into [] (keep registry-entry)
-                                 (launch-dir-workspaces default-workspace)))}
+                                 (launch-dir-workspaces default-workspace)))
+             ;; both spellings: JSON convention says camelCase, and a config
+             ;; that silently does nothing because of a hyphen is the exact
+             ;; failure this setting must not have
+             :pinned-labels (or (:pinnedLabels document) (:pinned-labels document))
+             :document      document}
       malformed (assoc :error (str file " could not be read: " malformed)))))
 
 (defn find-workspace
@@ -131,18 +151,32 @@
   (first (filter #(= path (:path %)) workspaces)))
 
 (defn- write-registry!
-  "Write `workspaces` ({:path :label} maps, order preserved — it is the
-   selector order) to the registry file. The bytes land in a sibling temp file
-   that is then moved into place: a crash mid-write must never leave a
-   truncated file, which `read-registry` reports as malformed and
-   `add-workspace!` then refuses to write over — a permanently stuck registry."
-  [file workspaces]
+  "Replace the `workspaces` key of `document` with `workspaces` ({:path :label}
+   maps, order preserved — it is the selector order) and write the whole thing
+   back.
+
+   **Everything else in the document survives.** The file is the user's config,
+   not Monocle's private store: it also holds settings this code only ever
+   reads (`pinnedLabels`). Rebuilding it from `{:version 1 :workspaces …}` — as
+   this did until 2026-08-16 — silently erased every one of them the first time
+   anyone added a workspace, and the loss looked like the setting never worked.
+   `document` is the map `read-config` parsed under the same lock; nil (no file
+   yet) starts a fresh minimal one.
+
+   The bytes land in a sibling temp file that is then moved into place: a crash
+   mid-write must never leave a truncated file, which `read-config` reports as
+   malformed and `add-workspace!` then refuses to write over — a permanently
+   stuck config."
+  [file document workspaces]
   (io/make-parents file)
   (let [target (.toPath (io/file file))
         dir    (or (.getParent target) (.toPath (io/file ".")))
         tmp    (Files/createTempFile dir ".monocle" ".json" (make-array FileAttribute 0))]
-    (spit (.toFile tmp) (json/generate-string {:version 1 :workspaces workspaces}
-                                              {:pretty true}))
+    (spit (.toFile tmp) (json/generate-string
+                         (-> (or document {})
+                             (assoc :version (:version document 1))
+                             (assoc :workspaces workspaces))
+                         {:pretty true}))
     (Files/move tmp target
                 (into-array CopyOption [StandardCopyOption/REPLACE_EXISTING
                                         StandardCopyOption/ATOMIC_MOVE]))))
@@ -159,18 +193,22 @@
    on rejection (file untouched), or {:ok? true :path :label :added?} —
    :added? false means the canonical path was already registered and the
    EXISTING entry is returned to be selected instead (FR-017). A malformed
-   registry file is never overwritten."
+   config file is never overwritten, and the settings beside `workspaces` are
+   carried through untouched."
   [{:keys [file] :as registry-cfg} input]
   (locking registry-lock
-    (let [{:keys [workspaces error]} (read-registry registry-cfg)]
+    (let [{:keys [workspaces document error]} (read-config registry-cfg)]
       (if error
         {:ok? false :check :config
          :message (str "Not saved — fix or remove the config file first. " error)}
         (let [v (validate-submission workspaces input)]
           (cond
             (:ok? v)
-            (do (write-registry! file (conj (mapv #(select-keys % [:path :label]) workspaces)
-                                            (select-keys v [:path :label])))
+            ;; the document read INSIDE the lock is the one written back, so a
+            ;; concurrent add cannot drop the other one's settings either
+            (do (write-registry! file document
+                                 (conj (mapv #(select-keys % [:path :label]) workspaces)
+                                       (select-keys v [:path :label])))
                 (assoc v :added? true))
 
             (= :duplicate (:check v))

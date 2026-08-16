@@ -64,6 +64,18 @@
   --mc-pill-pad-x: 0.55rem;
   --mc-pill-gap: 0.25rem;
 
+  /* pinned labels (config :monocle-pinned-labels). The default pill for one
+     the config gave no color; a configured color overrides --mc-pill-bg/-fg
+     INLINE on the element, which is why these two are ordinary tokens. */
+  --mc-pill-pinned-bg: #dfe4f2;
+  --mc-pill-pinned-fg: #1f2c55;
+  /* ink for a configured background, picked server-side from its luminance
+     (web/labels) — "on a dark background" / "on a light one" */
+  --mc-pill-ink-light: #ffffff;
+  --mc-pill-ink-dark: #1b1f2a;
+  /* the panel's quick-add chooser: narrow enough to sit beside the text field */
+  --mc-label-quick-w: 9rem;
+
   /* detail panel — --mc-panel-w is the DEFAULT width; a drag on the resizer
      overrides it on .issue-split (views/panel-resizer) */
   --mc-panel-w: 34rem;
@@ -144,6 +156,9 @@
   /* label add/remove (002 US5) */
   --mc-label-remove-fg: var(--mc-muted-fg);
   --mc-label-remove-hover-fg: var(--mc-status-error-fg);
+  /* on a colored pill the muted grey above can land on anything, so the ×
+     takes the pill's own ink and steps back with opacity instead */
+  --mc-label-remove-dim: 0.6;
   --mc-label-add-fg: var(--mc-link-fg);
 
   /* notice region — the shell-level outcome message (002 FR-009a) */

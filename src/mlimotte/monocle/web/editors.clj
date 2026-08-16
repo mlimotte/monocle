@@ -28,7 +28,8 @@
       all** — an editor references its signal, it does not interpolate its
       value."
   (:require [cheshire.core :as cheshire]
-            [clojure.string :as string])
+            [clojure.string :as string]
+            [mlimotte.monocle.web.labels :as labels])
   (:import (java.net URLEncoder)))
 
 (defn- enc [s] (URLEncoder/encode (str s) "UTF-8"))
@@ -870,9 +871,9 @@
    confirmation NAMES the label (FR-038) — the only destructive action in this
    feature. The name reaches the expression through cheshire, never raw: it is
    stored text going into JavaScript (Principle VI)."
-  [target label editable?]
-  [:span.label-pill
-   label
+  [idx target label editable?]
+  (labels/pill
+   idx label
    (when editable?
      [:button.label-remove
       {:type "button"
@@ -882,7 +883,36 @@
        "data-on:click"
        (str "if(confirm('Remove the label '+" (cheshire/generate-string label)
             "+' from this issue?')){@post('" (label-url target :remove label) "')}")}
-      "×"])])
+      "×"])))
+
+(defn- label-quick-add
+  "Pick an existing label rather than typing it. Rungs (a)+(b): a native
+   `<select>` whose change MOVES the chosen value into the editor's pending
+   signal and posts the same add URL the text field's Enter posts
+   (ui-conventions.md §11 — nothing client-side works the value out, and the
+   server reads one place either way).
+
+   `groups` is `labels/chooser-options`, so the configured pinned labels sit in
+   their own group at the top. Those come from config, not from a bd read, so
+   the selector is useful even before the suggestion GET lands, or after it
+   failed (FR-016c). nil when there is nothing to offer — an empty chooser is
+   worse than none.
+
+   The chosen option removes itself on success (the block re-renders with that
+   label now applied, and applied labels are excluded), so the control never
+   sits there showing a stale pick."
+  [target pending groups]
+  (when (seq groups)
+    (into [:select.field-select.label-quick
+           {:aria-label "Add an existing label"
+            "data-indicator:fetching" ""
+            "data-on:change"
+            (str "$" pending "=evt.target.value;"
+                 "if($" pending "){@post('" (label-url target :add) "')}")}
+           [:option {:value ""} "pick…"]]
+          (for [{:keys [group options]} groups]
+            (into [:optgroup {:label group}]
+                  (for [[v txt] options] [:option {:value v} txt]))))))
 
 (defn label-block
   "The label area (FR-040/FR-045). Always offers the add affordance — an
@@ -891,14 +921,23 @@
 
    Adding takes no confirmation while removing does. The asymmetry is
    deliberate: only one of the two loses information, and the remove
-   affordance sits right beside the result of the add."
-  [{:keys [id] :as target} labels {:keys [editable? suggestions message]}]
+   affordance sits right beside the result of the add.
+
+   `:pinned` is the configured significant-label list (web/labels): it colors
+   the chips, opens the quick-add selector, and leads the datalist."
+  [{:keys [id] :as target} applied {:keys [editable? suggestions message pinned]}]
   (let [pending (label-add-signal id)
         open?   (label-open-signal id)
-        list-id (str "lsug-" (hex-id id))]
+        list-id (str "lsug-" (hex-id id))
+        idx     (labels/by-name pinned)
+        ;; a label the issue already has is not an add — it drops out of both
+        ;; the selector and the datalist
+        sugg    (labels/suggestion-values pinned suggestions applied)
+        groups  (labels/chooser-options pinned suggestions applied)]
     [:div {:id (labels-element-id id) :class "panel-labels"}
-     (when (seq labels)
-       [:span.label-pills (for [l labels] (label-chip target l editable?))])
+     (when (seq applied)
+       [:span.label-pills
+        (for [l (labels/ordered pinned applied)] (label-chip idx target l editable?))])
      (when editable?
        (list
         [:button.label-add
@@ -913,6 +952,9 @@
           "data-on:click" (str "$" open? "=true;@get('" (label-url target :add) "')")}
          "＋ label"]
         [:span.label-editor {:data-show (str "$" open?)}
+         ;; pick one that exists, or type one that does not — the selector
+         ;; leads because most adds are a label the workspace already uses
+         (label-quick-add target pending groups)
          [:input.field-input
           (cond-> {:type "text" :data-bind pending :autocomplete "off"
                    :placeholder "label"
@@ -924,9 +966,9 @@
                         "if(($" pending "||'').trim()){@post('" (label-url target :add) "')}}"
                         "else if(evt.key==='Escape'){evt.preventDefault();"
                         "$" open? "=false;$" pending "=''}")}
-            (seq suggestions) (assoc :list list-id))]
-         (when (seq suggestions)
-           (into [:datalist {:id list-id}] (for [s suggestions] [:option {:value s}])))
+            (seq sugg) (assoc :list list-id))]
+         (when (seq sugg)
+           (into [:datalist {:id list-id}] (for [s sugg] [:option {:value s}])))
          [:span.field-actions
           [:button.field-commit
            {:type "button" "data-indicator:fetching" ""

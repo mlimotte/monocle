@@ -48,9 +48,12 @@
    performance budget (measured worst case is ~0.55s)."
   (or (some-> (cget :monocle-bd-timeout-ms) str Integer/parseInt) 10000))
 
-(def WORKSPACES_FILE
-  "The user-owned workspace registry JSON (FR-013). Not issue data."
-  (or (cget :monocle-workspaces-file) "local/monocle.json"))
+(def CONFIG_FILE
+  "The user's own config file (FR-013): the workspace registry plus the
+   settings Monocle only reads, such as `pinnedLabels`. Not issue data, and
+   not read here — `workspace/read-config` parses it on every request, so an
+   edit takes effect without a restart. This var is only the PATH."
+  (or (cget :monocle-config-file) "local/monocle.json"))
 
 (def PAGE_SIZE
   "Issues per page, counting TOP-LEVEL issues, not rows (FR-024b) — a page is

@@ -3,9 +3,11 @@
    `halt-key!` for every component and holds `load-config`, the graph itself.
    There is no database: Monocle reads Beads issues from the `bd` CLI / its
    JSONL. Components: the HTTP server, the ephemeral UI state store, the bd
-   client config (:beads/client), and the workspace registry config
+   client config (:beads/client), and the user-config-file location
    (:workspace/registry) — the latter two hold no resources, just settings
-   handed to handlers through the route-table closure.
+   handed to handlers through the route-table closure. The config FILE's
+   contents are not held here at all: `workspace/read-config` parses it per
+   request, so an edit needs no restart.
 
    Also configures telemere logging: `:json` (one line per signal) by default,
    `:console` for human-readable REPL work.
@@ -82,7 +84,7 @@
                         ;; BEFORE forking bd (002 research M2)
                         :max-field-bytes config/MAX_FIELD_BYTES}
 
-   :workspace/registry {:file              config/WORKSPACES_FILE
+   :workspace/registry {:file              config/CONFIG_FILE
                         :default-workspace config/DEFAULT_WORKSPACE}
 
    :http/server        {:port               config/SERVER_PORT

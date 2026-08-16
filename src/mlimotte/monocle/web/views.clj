@@ -24,6 +24,7 @@
             [mlimotte.monocle.web.editors :as editors]
             [mlimotte.monocle.web.grid :as grid]
             [mlimotte.monocle.web.issue-panel :as panel]
+            [mlimotte.monocle.web.labels :as labels]
             [mlimotte.monocle.web.nav :as nav]
             [mlimotte.monocle.workspace :as workspace]))
 
@@ -302,7 +303,7 @@
    columns to give title the width (they remain filters, and type shows as the
    icon). The title is a REAL link to the full-page address (FR-038); the Title
    header's hover is the icon legend."
-  [now ws params]
+  [now ws params pinned]
   [{:key :id       :header "Id / Status" :sort-key "id" :td-class "cell-id"
     ;; a combined column sorts by EITHER field — one link each in the header
     :sort-links [["id" "Id"] ["status" "Status"]]
@@ -324,7 +325,7 @@
                      {:field :title :id (:id row) :ws (:path ws) :surface :list
                       :editable? (boolean (:reachable? ws)) :reveal? true}
                      [:a.row-link {:href (panel/issue-href ws (:id row))} (:title row)])
-                    (grid/label-pills (:labels row))))}
+                    (grid/label-pills pinned (:labels row))))}
    {:key :date     :header "Date"     :sort-key "date"     :render #(grid/date-cell now %)
     :td-class "cell-date"}])
 
@@ -482,8 +483,10 @@
    visible active-filter line with the MATCH count (FR-002f — context rows
    don't count) and a one-action clear. Each select's empty option carries its
    dimension name, so the chooser row needs no captions and stays one line
-   tall."
-  [params all-issues statuses match-count]
+   tall. The label chooser leads with the configured pinned labels (web/labels)
+   — those are offered whether or not anything currently carries them, because
+   a workflow label with nothing on it is a question worth being able to ask."
+  [params all-issues statuses match-count pinned]
   (let [opt     (fn [label-txt vs] (cons ["" label-txt] (map #(vector % %) vs)))
         selects [{:param :type :signal (signal-of :type)
                   :options (opt "Type" (sort (distinct (keep :type all-issues))))}
@@ -498,8 +501,9 @@
                   ;; FR-024c: bd --label is AND / must-have — said here and in
                   ;; the active-filters line ("label(all)=")
                   :title "must have the selected label (bd --label semantics)"
-                  :options (opt "Label"
-                                (sort (distinct (mapcat :labels all-issues))))}]]
+                  :options (cons ["" "Label"]
+                                 (labels/chooser-options
+                                  pinned (mapcat :labels all-issues)))}]]
     [:div.grid-toolbar
      (grid/filter-form "/" params {:placeholder "Filter title or id…"
                                    :filters extra-filters
@@ -522,7 +526,7 @@
    target (FR-005), never an empty table. `wsr` is the resolution map from
    `resolve-workspace` ({:ws w} or {:unknown-ws path})."
   [{:keys [page-size] bd :beads/client store :ui/state-store}
-   {:keys [ws unknown-ws]} params]
+   {:keys [ws unknown-ws pinned]} params]
   (let [query (grid/query-string params extra-filters)]
     (cond
       unknown-ws
@@ -555,7 +559,7 @@
                 base       "/"]
             (grid/render-grid
              {:grid-id     grid-id
-              :columns     (issue-columns now ws params)
+              :columns     (issue-columns now ws params pinned)
               :rows        rows
               :params      params
               :query       (or query "?page=1")
@@ -567,7 +571,8 @@
                                                        (grid/sort-link base p sk label extra-filters))
                                                      sort-links)))
                                (grid/sort-header base p sort-key header extra-filters th-attrs)))
-              :toolbar     (toolbar params parsed statuses (query/count-matches roots))
+              :toolbar     (toolbar params parsed statuses (query/count-matches roots)
+                                    pinned)
               :pagination  (grid/pagination base params (count roots)
                                             {:unit      "top-level issue"
                                              :page-size page-size
@@ -644,7 +649,8 @@
    conditions. `standalone?` drops the panel chrome (dismiss, open-full-page)
    for the /issue/:id page. `wsr` is the map from `resolve-workspace`.
    Returns {:element hiccup :found? bool}."
-  [{bd :beads/client} {:keys [ws unknown-ws]} params & {:keys [standalone?]}]
+  [{bd :beads/client} {:keys [ws unknown-ws pinned]} params
+   & {:keys [standalone?]}]
   (let [query   (or (grid/query-string params extra-filters) "?page=1")
         id      (:issue params)
         open    (when-not standalone? open-issue-js)
@@ -680,6 +686,7 @@
                                      :comments (:comments parsed)
                                      :query query :open-js open
                                      :dismiss-js dismiss
+                                     :pinned pinned
                                      ;; the read succeeded, so editing is safe
                                      ;; to offer (FR-007)
                                      :editable? true})
@@ -706,16 +713,22 @@
    pins its workspace, and a fetch issued from a back/forward-restored page
    stays in that page's workspace instead of silently following the session
    cookie (docs/decisions.md 2026-08-13). An unresolvable ?ws is left in the
-   params as submitted: the address keeps saying what was asked for."
+   params as submitted: the address keeps saying what was asked for.
+
+   `:pinned` rides along because it comes out of the SAME parse of the same
+   file — the user's config file holds both — so carrying it costs no extra
+   read, and an edit to it takes effect on the next request like the workspace
+   list does."
   [ctx req]
   (let [params     (view-params req)
         reg-cfg    (:workspace/registry ctx)
-        registry   (workspace/read-registry reg-cfg)
+        registry   (workspace/read-config reg-cfg)
         selectable (workspace/selectable reg-cfg registry)
         {:keys [ws unknown-ws]} (resolve-workspace selectable reg-cfg params req)]
     {:params     (cond-> params ws (assoc :ws (:path ws)))
      :registry   registry
      :selectable selectable
+     :pinned     (labels/normalize (:pinned-labels registry))
      :ws         ws
      :unknown-ws unknown-ws}))
 
@@ -827,7 +840,7 @@
   [ctx req]
   (let [path     (get-in req [:form-params "ws"])
         reg-cfg  (:workspace/registry ctx)
-        registry (workspace/read-registry reg-cfg)]
+        registry (workspace/read-config reg-cfg)]
     (if (workspace/find-workspace (workspace/selectable reg-cfg registry) path)
       {:status  303
        :headers {"Location" "/"}

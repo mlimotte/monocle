@@ -333,8 +333,7 @@
     (is (some #{"in_review"} (editors/status-options ["open" "in_review" "closed"]))))
   (testing "and the filter lives in ONE place, so it cannot drift back in"
     (is (= 1 (count (filter #(string/includes? (str %) "closed-status")
-                            (map str (vals (ns-publics 'mlimotte.monocle.web.editors)))))
-           )
+                            (map str (vals (ns-publics 'mlimotte.monocle.web.editors))))))
         "status-options is the only reader of closed-status")))
 
 (deftest a-longform-editor-inserts-newlines-and-never-collapses
@@ -501,6 +500,61 @@
     (is (string/includes? expr "@get(") "which fetches the suggestions")
     (is (string/includes? expr (editors/label-open-signal "monocle-4jc"))
         "and opens the editor immediately, without waiting for it")))
+
+;; --- US5: the quick-add chooser ---------------------------------------------
+
+(def ^:private pinned
+  [{:name "polish" :color "#f5c542"} {:name "agent-candidate"}])
+
+(deftest the-quick-add-chooser-leads-with-the-pinned-labels
+  (let [html (render (editors/label-block {:id "monocle-4jc" :ws "/ws"} nil
+                                          {:editable? true :pinned pinned
+                                           :suggestions ["zebra"]}))]
+    (is (string/includes? html "label-quick"))
+    (is (< (string/index-of html "Pinned") (string/index-of html "In use"))
+        "the pinned group comes first")
+    (is (< (string/index-of html "polish") (string/index-of html "zebra")))))
+
+(deftest choosing-a-label-moves-it-into-the-pending-signal-and-posts
+  ;; ui-conventions §11: the client MOVES a value the server named. It does not
+  ;; work the add out — the URL is the same one the text field's Enter posts,
+  ;; and the server reads the pending signal either way.
+  (let [html (render (editors/label-block {:id "monocle-4jc" :ws "/ws"} nil
+                                          {:editable? true :pinned pinned}))
+        expr (second (re-find #"class=\"field-select label-quick\"[^>]*data-on:change=\"([^\"]*)\"" html))]
+    (is (some? expr))
+    (is (string/includes? expr (str "$" (editors/label-add-signal "monocle-4jc") "=evt.target.value")))
+    (is (string/includes? expr "@post("))
+    (is (string/includes? expr "op=add"))
+    (is (not (string/includes? expr "polish"))
+        "no label text in the expression at all — the value travels as a signal")))
+
+(deftest the-chooser-is-offered-before-any-suggestion-read-lands
+  ;; FR-016c: pinned labels come from config, so the selector works with the
+  ;; suggestion GET still in flight, or failed.
+  (let [html (render (editors/label-block {:id "x" :ws "/ws"} nil
+                                          {:editable? true :pinned pinned}))]
+    (is (string/includes? html "label-quick"))
+    (is (string/includes? html "Pinned"))
+    (is (not (string/includes? html "In use")))))
+
+(deftest nothing-to-choose-from-renders-no-chooser
+  ;; an empty selector is worse than none
+  (let [html (render (editors/label-block {:id "x" :ws "/ws"} nil {:editable? true}))]
+    (is (not (string/includes? html "label-quick"))))
+  (testing "and a label the issue already has is not offered as an add"
+    (let [html (render (editors/label-block {:id "x" :ws "/ws"} ["polish"]
+                                            {:editable? true :pinned pinned}))]
+      (is (not (string/includes? html "<option value=\"polish\"")))
+      (is (string/includes? html "<option value=\"agent-candidate\"")))))
+
+(deftest a-pinned-chip-carries-its-configured-color
+  (let [html (render (editors/label-block {:id "x" :ws "/ws"} ["polish" "zebra"]
+                                          {:editable? true :pinned pinned}))]
+    (is (string/includes? html "label-pill pinned"))
+    (is (string/includes? html "--mc-pill-bg:#f5c542"))
+    (is (< (string/index-of html "polish") (string/index-of html "zebra"))
+        "and sorts ahead of the unpinned chips")))
 
 (deftest a-longform-editor-preserves-line-structure-without-forcing-a-scrollbar
   ;; monocle-n9e.8.1, measured against this tracker's real content: long-form

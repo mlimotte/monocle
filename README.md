@@ -19,6 +19,38 @@ then in the REPL:
 (halt)
 ```
 
+## Configure
+
+`local/monocle.json` (git ignored) is your config file: the workspaces the selector
+offers, plus settings. It is re-read on every request, so an edit shows up on the next
+page load — no restart. Adding a workspace through the UI rewrites only `workspaces`;
+everything else in the file is left alone.
+
+```json
+{
+  "version": 1,
+  "workspaces": [
+    { "path": "~/projects/monocle", "label": "monocle" }
+  ],
+  "pinnedLabels": [
+    { "name": "polish", "color": "#f5c542" },
+    { "name": "agent-candidate", "color": "#6f42c1" },
+    "needs-triage"
+  ]
+}
+```
+
+`pinnedLabels` are the labels your workflows actually turn on: they lead every label
+chooser (the panel's quick-add, the list's label filter) and get their own pill. An
+entry is a name, or a name with a `color`. **`color` is hex only** (`#rgb`, `#rrggbb`,
+`#rrggbbaa`) — it is rendered into a `style` attribute, so nothing that could carry a
+`;` is accepted; a rejected color costs the pill its color, not the label its place. The
+text color is computed from the background, never configured.
+
+Ports, timeouts, and the path of the config file itself come from `local/env.edn`, then
+env vars, then JVM system properties — later wins. See
+`src/mlimotte/monocle/config.clj` for every key and its default.
+
 ## Test
 
 ```bash
@@ -34,6 +66,7 @@ src/mlimotte/monocle/
   config.clj        Ports, paths, env
   server.clj        http-kit + reitit routes (:http/server component)
   web/views.clj     Page shell + pages (hiccup)
+  web/labels.clj    Pinned labels: pill color, ordering, grouped chooser options
   web/datastar.clj  Datastar <-> Ring transport
   web/assets.clj    Content-versioned asset URLs, pinned Datastar bundle
   web/kvstore.clj   Ephemeral server-owned UI state

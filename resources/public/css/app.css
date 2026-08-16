@@ -510,6 +510,20 @@ input.grid-filter-q,
   color: var(--mc-label-remove-hover-fg);
 }
 
+/* A pinned pill's background is configured, so the muted grey above can land
+   on anything. Take the ink the pill already picked for its text and step back
+   with opacity — contrast is then guaranteed by the same choice. */
+.label-pill.pinned .label-remove {
+  color: var(--mc-pill-fg);
+  opacity: var(--mc-label-remove-dim);
+}
+
+.label-pill.pinned .label-remove:hover,
+.label-pill.pinned .label-remove:focus-visible {
+  color: var(--mc-pill-fg);
+  opacity: 1;
+}
+
 .label-add {
   width: auto;
   margin: 0;
@@ -526,6 +540,17 @@ input.grid-filter-q,
   display: flex;
   align-items: center;
   gap: var(--mc-gap-xs);
+}
+
+/* The quick-add chooser: pick a label that exists (pinned ones grouped first)
+   instead of typing it. It takes the editor chrome from .field-select and only
+   caps its width here — a native select sizes to its WIDEST option, and the
+   free-text field beside it is the one that needs the room, because it is the
+   one that takes a NEW label. */
+.label-editor .label-quick {
+  flex: 0 0 auto;
+  width: var(--mc-label-quick-w);
+  min-width: 0;
 }
 
 /* ── notice ───────────────────────────────────────────────────────────────── */
@@ -752,6 +777,17 @@ button.tree-toggle:focus-visible {
   font-size: var(--mc-font-size-xs);
   line-height: var(--mc-line-height-tight);
   overflow-wrap: anywhere;
+}
+
+/* A label the config names as significant. Redefining the two properties the
+   pill READS (rather than restating background/color) is what lets a
+   configured color win from the element's own style attribute — custom
+   properties take the ordinary cascade, so inline beats this rule with no
+   !important anywhere. */
+.label-pill.pinned {
+  --mc-pill-bg: var(--mc-pill-pinned-bg);
+  --mc-pill-fg: var(--mc-pill-pinned-fg);
+  font-weight: 600;
 }
 
 /* ── date cell — event name stacked above the relative time ───────────────── */

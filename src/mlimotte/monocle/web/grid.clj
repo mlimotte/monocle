@@ -21,7 +21,8 @@
   (:require [cheshire.core :as cheshire]
             [clojure.string :as string]
             [java-time.api :as jt]
-            [mlimotte.monocle.beads.issue :as issue])
+            [mlimotte.monocle.beads.issue :as issue]
+            [mlimotte.monocle.web.labels :as labels])
   (:import (java.net URLEncoder)))
 
 ;; ---------------------------------------------------------------------------
@@ -58,11 +59,14 @@
       "—")))
 
 (defn label-pills
-  "Labels as discrete badges (FR-002a); nil (no markup at all) when none."
-  [labels]
-  (when (seq labels)
-    [:span.label-pills
-     (for [l labels] [:span.label-pill l])]))
+  "Labels as discrete badges (FR-002a); nil (no markup at all) when none.
+   `pinned` is the configured significant-label list — those sort first and
+   carry their own pill (web/labels)."
+  [pinned row-labels]
+  (when (seq row-labels)
+    (let [idx (labels/by-name pinned)]
+      [:span.label-pills
+       (for [l (labels/ordered pinned row-labels)] (labels/pill idx l))])))
 
 (defn depth-class
   "Row class marking tree depth (FR-002d) — indentation is CSS driven by the
@@ -189,14 +193,34 @@
   [:th (or th-attrs {})
    (sort-link base-url params sort-key label filters)])
 
+(defn- filter-option
+  "One `<option>`, marked selected when it is the param's current value."
+  [params param [v txt]]
+  [:option (cond-> {:value v}
+             (= (str v) (str (get params param))) (assoc :selected true))
+   txt])
+
+(defn- filter-options
+  "An option list entry is either a `[value text]` pair or a group,
+   `{:group \"Pinned\" :options [[value text] …]}`, which renders an
+   `<optgroup>`. Groups exist so a chooser can put a few significant values
+   above the long tail and SAY that is what it did (web/labels)."
+  [params param options]
+  (for [o options]
+    (if (map? o)
+      (into [:optgroup {:label (:group o)}]
+            (map #(filter-option params param %) (:options o)))
+      (filter-option params param o))))
+
 (defn filter-form
   "q-filter box (bound to $gq) fetching the grid fragment from the view-state
    signals; plain GET to `base-url` is the fallback. `selects` is a vector of
    {:param :signal :label :options} — each renders a <select> whose change
-   re-fetches. `filters` is the full extra-filter list threaded into every
-   fetch so untouched filters survive (it may be a superset of `selects`).
-   `extra` is pre-rendered hiccup appended as a final full-width row, for a
-   filter a <select> cannot express (a SET — see views/status-checks)."
+   re-fetches; see `filter-options` for what an option may be. `filters` is the
+   full extra-filter list threaded into every fetch so untouched filters
+   survive (it may be a superset of `selects`). `extra` is pre-rendered hiccup
+   appended as a final full-width row, for a filter a <select> cannot express
+   (a SET — see views/status-checks)."
   [base-url {:keys [q] :as params} & [{:keys [placeholder filters selects extra]}]]
   [:form.grid-filter-form
    {:method "get" :action base-url
@@ -221,10 +245,7 @@
                 ;; listener ordering) then refetch from page 1.
                 "data-on:change" (str "$" signal "=evt.target.value; "
                                       (fetch-js base-url "$gpage=1;" filters))}]
-              (for [[v txt] options]
-                [:option (cond-> {:value v}
-                           (= (str v) (str (get params param))) (assoc :selected true))
-                 txt])))])
+              (filter-options params param options)))])
    extra])
 
 (defn pagination

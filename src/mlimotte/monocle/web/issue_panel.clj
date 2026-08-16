@@ -145,8 +145,9 @@
      :query    canonical query string to stamp on data-query
      :open-js  (fn [id] → Datastar click expr opening id in the panel)
      :dismiss-js Datastar expr dismissing the panel
-     :editable? whether write affordances may be offered (FR-007)"
-  [{:keys [ws issue comments query open-js dismiss-js editable?]}]
+     :editable? whether write affordances may be offered (FR-007)
+     :pinned    the configured significant labels (web/labels)"
+  [{:keys [ws issue comments query open-js dismiss-js editable? pinned]}]
   (let [{:keys [id title status type priority assignee owner labels parent
                 created-at updated-at started-at closed-at close-reason
                 description design acceptance notes estimated-minutes
@@ -174,7 +175,8 @@
      ;; Always rendered, even with no labels: an unlabelled issue must be
      ;; labellable (FR-040), and the block is the morph target every label
      ;; change patches (FR-045).
-     (editors/label-block {:id id :ws (:path ws)} labels {:editable? (boolean editable?)})
+     (editors/label-block {:id id :ws (:path ws)} labels
+                          {:editable? (boolean editable?) :pinned pinned})
      ;; Editable fields first, then the ones the tracker computes or stamps.
      ;; The split is FR-018/FR-019 and it is visible in the code: anything
      ;; reached through `editable-row` has an editor, anything reached through

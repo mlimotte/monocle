@@ -420,3 +420,65 @@ style for — set on a wrapper OUTSIDE both morph targets so it survives every f
 the drag on `lostpointercapture`, not only `pointerup`: a pointer lost to a window switch
 otherwise leaves the drag flag set and the handle resizing on hover. Give it arrow keys
 and `role="separator"`; a control only a mouse can reach is not a control.
+
+## 12. Values a user's config makes significant
+
+Added 2026-08-16 (pinned labels). §§1–11 assume every value of a dimension is
+interchangeable — one label is one label. This covers the case where the *user's config*,
+not the data, says a few of them matter.
+
+### The config is the only source, and it is read where the user can find it
+
+Which values are significant cannot be derived: frequency and recency would guess, and
+guess differently per workspace. The list is a setting in the user's own config file
+(`local/monocle.json`, `pinnedLabels`), read on every request by
+`workspace/read-config` and carried on the map `views/resolve-request` returns —
+**never reached for from a renderer.**
+
+Two rules the first attempt got wrong, both worth stating:
+
+- **Put a hand-edited setting in the file the user would look in.** It first went to
+  `local/env.edn`, the layered `file → env var → system property` mechanism that serves
+  ports and timeouts. That mechanism is right for deployment knobs and wrong for
+  something a person tunes: the file is undiscoverable, and a value read into a `def` at
+  namespace load needs a restart to take effect.
+- **If the app writes that file, it must rewrite only its own key.** Anything that
+  regenerates the document from the fields it knows about erases the user's settings on
+  an unrelated action, and the loss presents as *the setting never worked*.
+
+### Significant values lead the chooser, in their own group
+
+A chooser that lists them (a filter `<select>`, the panel's quick-add) puts them first
+in an `<optgroup>` rather than merely at the top: position alone does not say *why* the
+first two are first. The rest of the list follows in its own group, with a significant
+value never repeated there. A group with no members is omitted, so the unconfigured case
+renders exactly the flat list it rendered before — the whole feature is opt-in.
+
+A significant value is offered **whether or not the data currently holds it**: a workflow
+label with nothing on it is a question worth being able to ask. The consequence is that a
+filter can now legitimately return zero rows.
+
+### A configured color is the §7 inline-style exception, and the ink is computed
+
+The color is data from a user's file, so it cannot be a stylesheet rule. Write it as the
+custom properties the component **already reads** (`--mc-pill-bg`/`--mc-pill-fg`), not as
+`background`/`color`: the default appearance then stays a class rule, and the inline pair
+wins by the ordinary cascade with no `!important`.
+
+**Do not let the config choose the text color.** Compute it from the background's WCAG
+relative luminance (a channel average puts white on `#ffff00`) and pick between two ink
+tokens. A config file has no way to know it produced an unreadable pill, and any control
+*inside* the colored element — a remove `×` — must take the same ink rather than the
+component's default muted grey, which was chosen against the default background only.
+
+### Validate the value where it enters, not where it renders
+
+A color reaching a `style` attribute is a CSS injection surface, so exactly one function
+(`labels/normalize`) turns the raw parsed value into something a renderer will trust, it
+accepts hex and nothing else, and the renderer re-checks nothing. The parser hands the
+value over RAW — validating in two places means one of them is eventually laxer. And
+since the file is hand-edited, one bad entry is skipped rather than thrown on: a typo
+must not blank the page. Anything a chooser can render (a
+label name, a value text) is still ordinary escaped HTML — and still never interpolated
+into a generated expression: the quick-add `<select>` moves the chosen value into a
+signal the server named (§11) and posts the same URL the free-text field posts.

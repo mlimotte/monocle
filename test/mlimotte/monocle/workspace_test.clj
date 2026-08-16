@@ -55,7 +55,7 @@
   (let [f (str (temp-workspace!) "/monocle.json")]
     (spit f "not json{")
     (let [before (slurp f)
-          reg    (workspace/read-registry {:file f :default-workspace "/tmp"})]
+          reg    (workspace/read-config {:file f :default-workspace "/tmp"})]
       (is (:error reg) "the failure is reported")
       (is (= before (slurp f)) "the file is byte-identical")
       (testing "and the write path refuses to overwrite it"
@@ -68,7 +68,7 @@
 (deftest missing-registry-yields-launch-dir-and-no-file
   (let [dir (temp-workspace!)
         f   (str dir "/absent.json")
-        reg (workspace/read-registry {:file f :default-workspace dir})]
+        reg (workspace/read-config {:file f :default-workspace dir})]
     (is (= [(workspace/canonicalize dir)] (map :path (:workspaces reg))))
     (is (not (.exists (io/file f))) "reading never creates the file")))
 
@@ -86,7 +86,7 @@
     (spit f (json/generate-string
              {:version 1 :workspaces [{:path (str dir "/./") :label "sloppy"}
                                       {:path "   " :label "blank"}]}))
-    (let [{:keys [workspaces]} (workspace/read-registry {:file f :default-workspace no-launch-dir})]
+    (let [{:keys [workspaces]} (workspace/read-config {:file f :default-workspace no-launch-dir})]
       (is (= [(workspace/canonicalize dir)] (map :path workspaces))
           "equivalent spellings resolve; a blank entry is dropped")
       (is (:reachable? (first workspaces))
@@ -97,7 +97,7 @@
         (is (false? (:added? res)))))
     (testing "an unresolvable entry is kept as written and reported unreachable"
       (spit f (json/generate-string {:version 1 :workspaces [{:path "/nonexistent/gone"}]}))
-      (let [w (first (:workspaces (workspace/read-registry {:file f :default-workspace no-launch-dir})))]
+      (let [w (first (:workspaces (workspace/read-config {:file f :default-workspace no-launch-dir})))]
         (is (= "/nonexistent/gone" (:path w)))
         (is (false? (:reachable? w)))))))
 
@@ -111,14 +111,14 @@
     (spit f (json/generate-string
              {:version 1 :workspaces [{:path (workspace/canonicalize registered) :label "r"}]}))
     (let [cfg {:file f :default-workspace launch}
-          sel (workspace/selectable cfg (workspace/read-registry cfg))]
+          sel (workspace/selectable cfg (workspace/read-config cfg))]
       (is (= #{(workspace/canonicalize registered) (workspace/canonicalize launch)}
              (set (map :path sel))))
       (is (some? (workspace/find-workspace sel (workspace/canonicalize launch)))
           "so a ?ws or select POST naming it resolves"))
     (testing "and it is not listed twice once registered"
       (let [cfg {:file f :default-workspace registered}]
-        (is (= 1 (count (workspace/selectable cfg (workspace/read-registry cfg)))))))))
+        (is (= 1 (count (workspace/selectable cfg (workspace/read-config cfg)))))))))
 
 (deftest concurrent-adds-keep-every-workspace
   ;; The read-modify-write is serialized: two adds that both read N entries and
@@ -129,7 +129,7 @@
          (mapv #(future (workspace/add-workspace! {:file f :default-workspace no-launch-dir} %)))
          (run! deref))
     (is (= (set (map workspace/canonicalize dirs))
-           (set (map :path (:workspaces (workspace/read-registry
+           (set (map :path (:workspaces (workspace/read-config
                                          {:file f :default-workspace no-launch-dir})))))
         "every add survived")))
 
@@ -152,3 +152,41 @@
           (is (false? (:added? again)))
           (is (= (slurp f) (json/generate-string after {:pretty true}))
               "file unchanged by the duplicate"))))))
+
+(deftest adding-a-workspace-preserves-the-rest-of-the-config-file
+  ;; The file is the USER'S config, not Monocle's private store: it also holds
+  ;; settings this code only ever reads. Rebuilding it from {:version
+  ;; :workspaces} erased every one of them on the next add, and the loss looked
+  ;; like the setting had never worked.
+  (let [dir1 (temp-workspace!)
+        dir2 (temp-workspace!)
+        f    (str dir1 "/reg.json")]
+    (spit f (json/generate-string
+             {:version      1
+              :workspaces   [{:path (workspace/canonicalize dir1) :label "one"}]
+              :pinnedLabels [{:name "polish" :color "#f5c542"}]
+              :somethingElse {:a 1}}))
+    (is (:added? (workspace/add-workspace! {:file f :default-workspace dir1} dir2)))
+    (let [after (json/parse-string (slurp f) true)]
+      (is (= [{:name "polish" :color "#f5c542"}] (:pinnedLabels after))
+          "the setting survived an unrelated action")
+      (is (= {:a 1} (:somethingElse after))
+          "and so does a key this version has never heard of")
+      (is (= 2 (count (:workspaces after))) "while the add still happened"))))
+
+(deftest pinned-labels-are-read-off-the-same-parse-as-the-workspaces
+  (let [dir (temp-workspace!)
+        f   (str dir "/reg.json")]
+    (spit f (json/generate-string
+             {:version 1 :workspaces [] :pinnedLabels ["polish"]}))
+    (is (= ["polish"] (:pinned-labels (workspace/read-config
+                                       {:file f :default-workspace no-launch-dir})))
+        "returned RAW — validation belongs with the code that renders a pill")
+    (testing "the hyphenated spelling is accepted too"
+      (spit f (json/generate-string {:version 1 :workspaces [] :pinned-labels ["p"]}))
+      (is (= ["p"] (:pinned-labels (workspace/read-config
+                                    {:file f :default-workspace no-launch-dir})))))
+    (testing "and a file with neither key is simply nil"
+      (spit f (json/generate-string {:version 1 :workspaces []}))
+      (is (nil? (:pinned-labels (workspace/read-config
+                                 {:file f :default-workspace no-launch-dir})))))))

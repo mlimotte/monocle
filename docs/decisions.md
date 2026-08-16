@@ -590,3 +590,67 @@ is reported seconds early. The phrase is derived in a rung-(d) expression, which
 edge of what `§1` allows — it formats elapsed time and touches no issue value; a
 longer expression than that belongs on the server. The nav on `/issue/:id` shows page
 render time and only ages, because that page has no grid to refetch.
+
+## 2026-08-16 — Significant labels are configuration, and their pill color is an inline style
+
+**Decision.** A handful of labels carry workflow meaning; the rest are created ad hoc.
+Which handful is **per-user**, so a `pinnedLabels` array in the user's own config file
+(`local/monocle.json`) declares them, each with an optional `color`. It is read on every
+request off the same parse as the workspace list, so an edit needs no restart; the write
+path is fixed to preserve it (see the next entry). `web/labels/normalize` is the one
+gate between that raw value and any renderer.
+`web/labels` is everything the UI does with that list: pinned labels lead the
+panel's quick-add chooser and the list's label filter — each in an `<optgroup>` — sort
+first in every pill row, and render as their own pill. A configured color is written
+onto the element as `--mc-pill-bg` / `--mc-pill-fg`, and the INK is computed server-side
+from the background's WCAG luminance rather than configured.
+
+**Why.** Nothing in the tracker distinguishes `polish` from `spec-002`; only the person
+using it can. Deriving significance from the data (frequency, recency) would guess, and
+guess differently per workspace. The color has to be an inline style because it is data
+— the `§7` exception — and overriding the two custom properties the pill already READS
+means the class rule (`.label-pill.pinned`) and the inline pair compose by the ordinary
+cascade, with no `!important` and no second set of properties. Ink is computed because a
+config file cannot know it picked an unreadable pair, and an unreadable pill is a bug
+rather than a preference.
+
+**Cost.** `:color` is **hex only** (`#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa`): the value
+reaches a `style` attribute, so a form that can carry `;` or `(` is CSS injection, and
+named colors cannot be read for luminance. A typo silently costs the pill its color (the
+label still pins) — config.clj is loaded before logging is configured, so there is
+nowhere to warn. The quick-add chooser's non-pinned half still comes from the FR-016b
+suggestion read, so it is empty until that GET lands and after a failed add; the pinned
+half, being config, is always there. Pinned labels are offered in the filter whether or
+not anything carries them, so a filter can now return zero rows by design.
+
+## 2026-08-16 — `local/monocle.json` is the user's config file, and Monocle rewrites one key of it
+
+**Decision.** `local/monocle.json` is not "the workspace registry" — it is the config
+file, holding the registry plus settings Monocle only ever reads (`pinnedLabels` today).
+`workspace/read-registry` becomes `read-config` and returns the whole parsed document;
+`add-workspace!` rewrites the `workspaces` key **in place** and writes every other key
+back untouched, using the document parsed under the same lock. `config/WORKSPACES_FILE`
+becomes `CONFIG_FILE` and now holds only the PATH — the file's contents are read per
+request, not at startup.
+
+**Why.** Settings were first put in `local/env.edn`, the layered env mechanism
+(`file → env var → system property`) that already served ports and timeouts. That was
+wrong for a setting a person edits: the file is undiscoverable (a user looking for "the
+monocle config file" finds `local/monocle.json`, which is named for the product), and a
+value read into a `def` at namespace load needs a restart, while the workspace list in
+the very same directory is live. Both problems disappear when the setting lives beside
+the workspaces and is read the same way.
+
+The write path had to be fixed first: `write-registry!` rebuilt the file as
+`{:version 1 :workspaces …}`, dropping every other top-level key. Storing a setting there
+without that fix means "+ Add workspace" silently erases it, and the loss presents as
+*the setting never worked* — the hardest kind of bug to report.
+
+**Cost.** Every request now parses `pinnedLabels` whether or not anything renders a pill;
+it rides on a parse that already happened, so the cost is the keyword lookup, but the
+file is now on the hot path for a second reason. `read-config` returns a `:document` key
+that exists solely for the write path — a parsed-JSON map leaking one function further
+than it otherwise would. Two spellings (`pinnedLabels`, `pinned-labels`) are accepted,
+because a config that silently does nothing over a hyphen is the exact failure this
+setting must not have. And the env-layer route to this setting is gone: it can no longer
+be overridden by an env var for a one-off run.
