@@ -1,7 +1,8 @@
 (ns mlimotte.monocle.workspace
   "The user's config file, `local/monocle.json`, and the workspace identity
    rules. The file holds the workspace registry AND user settings Monocle only
-   ever reads (`pinnedLabels`); this namespace is the one place that parses or
+   ever reads (`pinnedLabels`, `theme`, `hiddenFields`); this namespace is the
+   one place that parses or
    writes it. A workspace is identified by its CANONICAL path — ~ expanded,
    absolute, symlinks resolved, no trailing separator (FR-015a); the stored
    label is presentation only (FR-015b).
@@ -116,6 +117,7 @@
      {:workspaces    [{:path :label :reachable?} …]  ; file order
       :pinned-labels <raw `pinnedLabels` value>      ; validated by the caller
       :theme         <raw `theme` value>             ; validated by the caller
+      :hidden-fields <raw `hiddenFields` value>      ; validated by the caller
       :document      <the whole parsed map>          ; for the write path
       :error         s?}
 
@@ -126,7 +128,7 @@
 
    Settings are returned RAW: what a pinned label may be — and which colors
    are safe to render — belongs with the code that renders one (`web/labels`,
-   `web/theme`), not with the code that parses JSON."
+   `web/theme`, `web/issue-panel`), not with the code that parses JSON."
   [{:keys [file default-workspace]}]
   (let [f      (io/file file)
         parsed (when (.exists f)
@@ -144,6 +146,7 @@
              ;; failure this setting must not have
              :pinned-labels (or (:pinnedLabels document) (:pinned-labels document))
              :theme         (:theme document)
+             :hidden-fields (or (:hiddenFields document) (:hidden-fields document))
              :document      document}
       malformed (assoc :error (str file " could not be read: " malformed)))))
 

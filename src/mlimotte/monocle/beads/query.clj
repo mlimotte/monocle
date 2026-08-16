@@ -72,13 +72,30 @@
                 (assoc node :children kids :match? m?))))]
     (into [] (keep step) roots)))
 
+(defn matches
+  "Every MATCHING issue in the filtered tree, depth-first — context rows are
+   excluded (FR-002f). One traversal serves the count, the active-filter line,
+   and the single-match rule below; a second one would eventually disagree
+   with this one about whether a context row counts."
+  [roots]
+  (reduce (fn [acc {:keys [match? children] :as node}]
+            (-> (cond-> acc match? (conj node))
+                (into (matches children))))
+          [] roots))
+
 (defn count-matches
   "Number of MATCHING issues in the filtered tree — context rows do not count
    (FR-002f)."
   [roots]
-  (reduce (fn [n {:keys [match? children]}]
-            (+ n (if match? 1 0) (count-matches children)))
-          0 roots))
+  (count (matches roots)))
+
+(defn sole-match
+  "The one matching issue when the current view leaves EXACTLY one, else nil.
+   Narrowing to a single issue is an answer, not a list, so the caller opens
+   it (views/auto-open-single); zero and several are both \"not yet\"."
+  [roots]
+  (let [ms (matches roots)]
+    (when (= 1 (count ms)) (first ms))))
 
 (defn status-pred
   "Predicate for the status filter. Absent/blank matches bd's default set —
@@ -112,6 +129,29 @@
                                      hit? #(string/includes? (string/lower-case (str %)) ql)]
                                  (fn [i] (or (hit? (:title i)) (hit? (:id i)))))))]
     (apply every-pred preds)))
+
+(defn id-jump
+  "The issue whose id `q` names outright, or nil. Matching is EXACT (after a
+   trim) and case-insensitive: a substring match is what :q already does, and
+   making `bd` mean \"every id containing bd\" would turn every short search
+   into a jump.
+
+   An id in the search box is a JUMP, not a filter — see `id-jump-pred`."
+  [q issues]
+  (when-not (string/blank? (str q))
+    (let [wanted (string/lower-case (string/trim (str q)))]
+      (some #(when (= wanted (string/lower-case (str (:id %)))) %) issues))))
+
+(defn id-jump-pred
+  "The whole filter predicate when the search box names an id: that issue and
+   nothing else.
+
+   Every OTHER filter is deliberately disregarded. Naming an issue outright is
+   an unambiguous request for THAT issue, and the filters are a way of finding
+   one you cannot name — so a closed issue stays reachable by id while the
+   status filter hides closed, which is exactly when someone types an id."
+  [id]
+  #(= id (:id %)))
 
 (defn paginate
   "1-based `page` slice of `roots` — page-size counts ROOTS, and every root

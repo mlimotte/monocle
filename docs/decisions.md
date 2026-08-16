@@ -695,3 +695,117 @@ what they saw before; the price is that dark mode is opt-in even for someone who
 been dark for years. `--mc-pill-ink-light` / `--mc-pill-ink-dark` are deliberately NOT
 theme-switched: they name a contrast against a configured pill color, which is the same
 color in both themes.
+
+## 2026-08-16 — An id in the search box jumps; one match opens itself
+
+**Decision.** Two rules, one mechanism apart but the same intent — the view stops
+filtering once it can answer.
+
+`views/view-params` trims every param at the edge. When the trimmed `q` equals an issue
+id in the workspace (exact, case-insensitive), `query/id-jump-pred` replaces the whole
+filter predicate: **every other filter is disregarded**, and the active-filter line is
+replaced by one that says so. Separately, whenever the filtered tree holds exactly one
+match (`query/sole-match`), the grid fragment carries an invisible `data-init` element
+that sets `$gissue` and fetches `/panel` — and then removes itself.
+
+**Why.** The filters exist to find a record you cannot name. Naming one outright is a
+different request, and the case that forces the distinction is the ordinary one: the
+default status filter hides closed issues, and pasting an id is exactly what someone
+does when chasing a closed one. Exact match rather than prefix — a prefix would make
+`bd` mean "jump to any id containing bd", which is what `:q` already does honestly.
+
+The one-shot removes itself because `data-init` runs on insertion and on an expression
+*change*, and opening the panel does not re-render the list. Without `el.remove()` the
+element sits in the DOM after firing; dismiss the panel, re-run the identical search,
+and the morph delivers a byte-identical element that runs nothing. That was observed in
+a browser, not predicted — the first implementation reasoned that the element's presence
+would flip with the state, and it does not. The removal goes AFTER the `@get`: a fetch
+issued from a detached element has nobody left to own it (also checked, and it works in
+this order).
+
+**Cost.** `query/count-matches` is now `(count (matches …))`, so counting builds a vector
+instead of folding an integer — one traversal shared by the count and the single-match
+rule, at the price of holding every matching node. The jump reads its candidates from the
+list `bd` already returned, so it costs no extra process, but it means an id that exists
+in the tracker and is filtered out of *this workspace's* list simply does not jump.
+`views/toolbar` grew from five positional arguments to an opts map (two test call sites).
+And the auto-open costs one extra `/panel` fetch on a full page load that lands with a
+single match, because the page renders both targets before the grid knows the count.
+
+Rejected: making `/grid` an SSE response so it could patch the panel too (§4 says reads
+are GET+html, and every sort link and page link would inherit the machinery); a render
+nonce in the expression to force re-evaluation (works, but puts a meaningless value in
+the markup and fires on every render rather than once); and refetching the panel from
+every filter action (a second `bd` fork per keystroke-free filter change, to answer a
+question the grid had already answered).
+
+## 2026-08-16 — `hiddenFields` subtracts detail rows, and stops at presentation
+
+**Decision.** A fourth setting in `local/monocle.json`. `hiddenFields` is a list of row
+names; `issue-panel/normalize-hidden` turns it into a set of row keys, and every row
+renderer in the panel takes that set. The vocabulary is the `hideable` table — every row
+the page renders, mapped to the extra spellings it answers to — and a name outside it is
+skipped, like an unusable pinned label.
+
+**Why.** Which fields are noise is per-person (the request was "I never use Estimate"),
+so it is configuration, and it goes in the file the user already edits. The synonyms are
+load-bearing: someone hiding a row types what they see on screen (`"Estimate"`,
+`"Close reason"`, `"Acceptance criteria"`), and a setting that only works if you guess
+the internal key reads as broken. One name covers every place that name appears — hiding
+`dependents` takes both the count row and the list section, because leaving `Dependents 1`
+above nothing is worse than either alternative.
+
+Hiding is presentation and stops there: the field's editor route and write path are
+untouched. A config file that decided what may be *written* would be a permission system
+wearing a preference's clothes, and its first symptom would be a write refused with no
+visible reason.
+
+**Cost.** `hideable` is a second register of the panel's fields beside `editors/fields`
+and `editors/read-only-fields`, and nothing forces the three to agree — a row added to
+the panel and not to `hideable` is simply not hideable, silently. The row helpers
+(`meta-row`, `date-row`, `editable-row`, `editable-longform`) all grew a first argument
+carrying the set, which is why they take it rather than each call site wrapping itself in
+a `when`: the wrapping version is the one where the tenth row gets forgotten.
+
+## 2026-08-16 — Copying an id: Alt+click, and a message #notice must not hold
+
+**Decision.** Alt (Option) + click on a list row copies that row's id to the clipboard
+and opens nothing; the detail panel carries an ordinary `<button>` doing the same. The
+confirmation goes to `#copied`, a shell element of its own, and clears on a 1.6s timer.
+
+**Why.** `#notice` holds the outcome of a tracker write until the next round-trip
+replaces or clears it, and deliberately never expires (ui-conventions §10). A copy writes
+nothing, so no round-trip is coming — a timer is the only thing that can clear it, and
+putting it in `#notice` would mean either a stale line sitting there or `#notice` growing
+a timer for everything. Separate element, separate rule.
+
+Alt is the modifier a browser gives no meaning to on a click; Ctrl/Cmd/Shift already fall
+through to the row's real link and must keep doing so. Alt+click alone would leave the
+action pointer-only, which §10 forbids, so the keyboard path is the panel's button —
+there is one record there and room for a control, the same argument that made the panel's
+pencil permanently visible while the list's is revealed.
+
+**Cost.** The list's copy affordance is undiscoverable: nothing on a row says Alt does
+anything (its hint lives on the panel's button instead). The clipboard write needs a
+secure context, which localhost satisfies but a future non-local deployment would not,
+and its rejection path is handled rather than reported anywhere but the same line. And
+`#copied` is a second shell-level message region, so a page can now show two at once.
+
+## 2026-08-16 — Dependencies and Dependents are a table, not a list
+
+**Decision.** `issue-panel/relation-list` renders a `<table class="relation-table">` —
+no header row, no borders except a hairline between rows, four columns (relationship,
+id, status, title) and the relationship column dropped entirely when no relative has one.
+Parent uses the same table.
+
+**Why.** These lists are scanned for an id, not read. The `<ul>` gave every relative a
+bullet, an indent, and a line of prose (`blocks thread-2cfj — Unit Alias tab… (closed)`),
+which made ten dependencies a page of text; the columns line up and the row is one line
+whenever the title fits.
+
+**Cost.** Most of the CSS is undoing Pico's generous `<table>` styling, so a Pico upgrade
+can move it. A long title still wraps, so a row is not *always* one line — the
+alternative was truncating with an ellipsis, which hides the only part a reader might be
+scanning for. And `--mc-relation-line` is a second, dimmer hairline token beside
+`--mc-line`, because a full-strength rule inside a block that already has a heading reads
+as a second panel.

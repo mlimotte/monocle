@@ -174,7 +174,8 @@ What's in it, so you know when you need it:
 | 9 | **Master-detail** — two sibling morph targets (list + panel), selection as a `data-class` mirror of one signal, panel-only fetch on row activation, address carries both |
 | 10 | **Click-to-edit** — the per-editor signal scheme (hex-encoded ids), the four states of one field shell, `data-signals__ifmissing` seeding, the CAS baseline, and which interactions are GET vs SSE |
 | 11 | **Set-valued controls and pre-computed toggles** — checkbox rows, the spelling for an empty set, folds as view state, and a pane resizer that costs no glue |
-| 12 | **Values a user's config makes significant** — put a hand-edited setting where the user looks (`local/monocle.json`) and rewrite only your own key, significant values lead a chooser in their own group, a configured color is the inline-style exception and its ink is computed, and the theme re-skins everything through one `data-theme` attribute |
+| 12 | **Values a user's config makes significant** — put a hand-edited setting where the user looks (`local/monocle.json`) and rewrite only your own key, significant values lead a chooser in their own group, a configured color is the inline-style exception and its ink is computed, the theme re-skins everything through one `data-theme` attribute, and a setting that *subtracts* (`hiddenFields`) carries its own closed vocabulary and stops at presentation |
+| 13 | **Actions the view takes on its own** — a search naming a record is a jump, not a filter; one match is an answer, so open it (and the one-shot must consume itself); an action with no server outcome gets its own line and a timer, not `#notice` |
 
 If an interaction doesn't classify onto those, extend the document first — that's a
 design decision, not an implementation detail.

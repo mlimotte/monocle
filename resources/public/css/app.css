@@ -976,9 +976,97 @@ button.tree-toggle:focus-visible {
   font-size: var(--mc-font-size-sm);
 }
 
-.panel-relations ul,
 .panel-comments ul {
   padding-left: var(--mc-gap-md);
+}
+
+/* ── relation table: Dependencies / Dependents / Parent ───────────────────── */
+/* These lists are SCANNED for an id, not read, so the table carries no header
+   row, no outer border, and only a faint rule between rows. Pico styles bare
+   <table> generously; every one of these declarations is undoing that. */
+.relation-table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: var(--mc-relation-size);
+  line-height: var(--mc-line-height-tight);
+}
+
+.relation-table td {
+  padding: var(--mc-relation-pad-y) var(--mc-relation-pad-x);
+  border: none;
+  border-bottom: var(--mc-hairline) solid var(--mc-relation-line);
+  vertical-align: baseline;
+  background: none;
+}
+
+.relation-table tr:last-child td {
+  border-bottom: none;
+}
+
+/* the first three columns take only what they need; the title absorbs the
+   rest, and wraps rather than widening the panel */
+.relation-table .rel-kind,
+.relation-table .rel-id,
+.relation-table .rel-status {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.relation-table .rel-kind {
+  color: var(--mc-relation-kind-fg);
+}
+
+.relation-table .rel-status {
+  color: var(--mc-relation-status-fg);
+}
+
+.relation-table .rel-title {
+  overflow-wrap: anywhere;
+}
+
+/* ── copy the issue id (Option+click a row, or this control) ──────────────── */
+.copy-id {
+  width: auto;
+  margin: 0 0 0 var(--mc-gap-xs);
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--mc-copy-btn-fg);
+  font-size: var(--mc-copy-btn-size);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.copy-id:hover,
+.copy-id:focus-visible {
+  color: var(--mc-copy-btn-hover-fg);
+}
+
+/* The confirmation. A fixed toast like the busy indicator, for the same
+   reason: an inline line would reserve vertical space it uses for a second and
+   a half. It clears itself on a timer because no round-trip will (views).
+
+   Empty is the resting state and CSS hides it — rung (c), the same mechanism
+   `.notice:empty` uses. A `data-show` would need the signal to exist before
+   the first frame; `:empty` is true of the server's own markup. */
+.copy-notice {
+  position: fixed;
+  bottom: var(--mc-gap-md);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--mc-pop-z);
+  background: var(--mc-copy-notice-bg);
+  color: var(--mc-copy-notice-fg);
+  border-radius: var(--mc-radius);
+  box-shadow: var(--mc-shadow);
+  padding: var(--mc-control-pad-y) var(--mc-gap-md);
+  font-size: var(--mc-font-size-sm);
+  pointer-events: none;
+}
+
+.copy-notice:empty {
+  display: none;
 }
 
 .issue-standalone .issue-panel {

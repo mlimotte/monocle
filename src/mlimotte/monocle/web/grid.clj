@@ -299,14 +299,20 @@
    opts: :grid-id :columns :rows :params :query
          :sort-header (fn [col params] → [:th …])  ; col carries :sort-key :header :th-attrs
          :toolbar :pagination  (pre-rendered hiccup, optional)
+         :effects  (hiccup with NO visual output, optional) — a one-shot action
+                   the SERVER decided from this render's data, carried inside
+                   the morph target so its presence tracks that decision. It
+                   leads the body so a `data-init` on it runs before the rows
+                   it talks about are laid out.
          :row-attrs (fn [row] → attr map)  ; per-row attrs (depth class, selection)
          :empty-state  (hiccup, replaces the default empty-table row)"
   [{:keys [grid-id columns rows params query sort-header toolbar pagination
-           row-attrs empty-state]}]
+           effects row-attrs empty-state]}]
   (let [sh (or sort-header (fn [col _] [:th (or (:th-attrs col) {}) (:header col)]))
         ra (or row-attrs (constantly nil))]
     (grid-shell
      grid-id query
+     effects
      toolbar
      pagination
      [:table

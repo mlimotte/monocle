@@ -92,8 +92,9 @@
   ;; tail. Both groups are <optgroup>s: position alone does not say why the
   ;; first two are first.
   (let [issues [{:labels ["zebra" "polish"]} {:labels ["apple"]}]
-        html   (render (#'views/toolbar {:page 1} issues ["open"] 2
-                                        [{:name "polish"} {:name "flaky"}]))
+        html   (render (#'views/toolbar {:page 1} issues
+                                        {:statuses ["open"] :match-count 2
+                                         :pinned [{:name "polish"} {:name "flaky"}]}))
         pinned (second (re-find #"<optgroup label=\"Pinned\">(.*?)</optgroup>" html))]
     (is (some? pinned) "a Pinned group exists")
     (is (string/includes? pinned "polish"))
@@ -102,7 +103,8 @@
     (is (= 1 (count (re-seq #"value=\"polish\"" html)))
         "a pinned label is not repeated in the in-use group"))
   (testing "with nothing configured the chooser is the flat list it always was"
-    (let [html (render (#'views/toolbar {:page 1} [{:labels ["apple"]}] ["open"] 1 nil))]
+    (let [html (render (#'views/toolbar {:page 1} [{:labels ["apple"]}]
+                                        {:statuses ["open"] :match-count 1}))]
       (is (not (string/includes? html "optgroup label=\"Pinned\"")))
       (is (string/includes? html "value=\"apple\"")))))
 
@@ -407,3 +409,105 @@
   (testing "and every grid fetch re-stamps it, because every grid fetch re-reads bd"
     (is (string/includes? (grid/fetch-js "/" "" []) "$asof=Date.now();"))
     (is (string/includes? @#'views/clear-filters-js "$asof=Date.now();"))))
+
+;; ── the search box: trimming, and an id as a jump ───────────────────────────
+
+(deftest view-params-trim-at-the-edge
+  ;; Space around a value is never meant — it arrives from a paste or a
+  ;; hand-edited address — and untrimmed it makes a filter match nothing, an id
+  ;; fail to be recognised as one, and %20 ride in the canonical query string
+  ;; for the rest of the session.
+  (let [p (views/view-params {:query-params {"q" "  thread-xyz  " "status" " open "
+                                             "label" "   " "assignee" "\tmarc\n"}})]
+    (is (= "thread-xyz" (:q p)))
+    (is (= "open" (:status p)))
+    (is (= "marc" (:assignee p)))
+    (is (nil? (:label p)) "whitespace only is blank, and blank is dropped")))
+
+(deftest the-jump-line-replaces-the-active-filter-line
+  ;; Listing `status=open` beside a closed issue the jump reached is worse than
+  ;; saying nothing — the filters are not what produced this row.
+  (let [params {:page 1 :q "mc-9" :status "open"}
+        html   (render (#'views/toolbar params []
+                                        {:statuses ["open"] :match-count 1
+                                         :jump {:id "mc-9" :status "closed"}}))]
+    (is (string/includes? html "Jumped to"))
+    (is (string/includes? html "mc-9"))
+    (is (not (string/includes? html "Active filters")))
+    (is (string/includes? html "clear filters") "and the way out is still offered"))
+  (testing "with no jump the ordinary line is unchanged"
+    (let [html (render (#'views/toolbar {:page 1 :status "open"} []
+                                        {:statuses ["open"] :match-count 3}))]
+      (is (string/includes? html "Active filters"))
+      (is (not (string/includes? html "Jumped to"))))))
+
+;; ── narrowing to one issue opens it ─────────────────────────────────────────
+
+(deftest the-auto-open-element-moves-a-server-chosen-id-and-nothing-else
+  (let [html (render (#'views/auto-open-single "mc-9"))]
+    (is (string/includes? html "data-init"))
+    (is (string/includes? html "$gissue=&quot;mc-9&quot;")
+        "the id enters the JS context as a JSON literal (Principle VI)")
+    (is (string/includes? html "/panel"))
+    (is (string/includes? html "hidden") "it has no visual output")
+    (is (string/includes? html "confirm(") "and it warns before discarding an edit")
+    (is (string/ends-with? (second (re-find #"data-init=\"(.*?)\"" html)) "el.remove()")
+        "a one-shot consumes itself, AFTER the fetch — an identical element
+         re-delivered by a morph would otherwise never run again"))
+  (testing "an id with a quote in it cannot break out of the expression"
+    (is (string/includes? (render (#'views/auto-open-single "a\"b"))
+                          "$gissue=&quot;a\\&quot;b&quot;"))))
+
+(deftest effects-ride-inside-the-morph-target
+  ;; A one-shot action rendered OUTSIDE #issue-grid would survive every morph
+  ;; and so could never fire a second time.
+  (let [html (render (grid/render-grid {:grid-id "issue-grid" :columns [] :rows []
+                                        :params {:page 1} :query "?page=1"
+                                        :effects [:div.auto-open {:hidden true}]}))]
+    (is (< (string/index-of html "id=\"issue-grid\"")
+           (string/index-of html "auto-open")))))
+
+;; ── copying an issue id ─────────────────────────────────────────────────────
+
+(deftest copying-an-id-is-a-literal-a-message-and-nothing-else
+  (let [js (views/copy-id-js "mc-9")]
+    (is (string/includes? js "navigator.clipboard.writeText(\"mc-9\")"))
+    (is (string/includes? js "$copied=\"Copied mc-9\""))
+    (is (string/includes? js "setTimeout") "no round-trip will clear it")
+    (testing "the failure path is handled — a silent no-op looks like success"
+      (is (string/includes? js "Could not copy mc-9"))))
+  (testing "the id is JSON-encoded into the JS context (Principle VI)"
+    (is (string/includes? (views/copy-id-js "a\"b") "writeText(\"a\\\"b\")")))
+  (testing "Option is the modifier a browser gives no click meaning to"
+    (let [row (#'views/open-issue-js "mc-9")]
+      (is (string/includes? row "evt.altKey"))
+      (is (string/includes? row "clipboard"))
+      (is (string/includes? row "ctrlKey||evt.metaKey||evt.shiftKey")
+          "the other modifiers still fall through to the row's real link")))
+  (testing "the shell holds the line, so the standalone page copies too"
+    (let [html (views/page-shell {} "Monocle" [:p "body"])]
+      (is (string/includes? html "id=\"copied\""))
+      (is (string/includes? html "data-text=\"$copied\""))
+      (is (re-find #"<body[^>]*&quot;copied&quot;" html)))))
+
+(deftest hidden-fields-come-out-of-the-users-config-file
+  ;; Same shape as the pinned-labels wiring: written in the file, read on the
+  ;; request, normalised once, carried on the resolved map — never reached for
+  ;; from a renderer.
+  (let [dir (temp-workspace!)
+        f   (str (Files/createTempDirectory "monocle-cfg" (make-array FileAttribute 0))
+                 "/monocle.json")]
+    (spit f (json/generate-string {:version 1
+                                   :workspaces [{:path dir :label "t"}]
+                                   :hiddenFields ["Estimate" "nonesuch"]}))
+    (let [resolved (views/resolve-request
+                    {:workspace/registry {:file f :default-workspace "/nonexistent/x"}}
+                    {:request-method :get :query-params {"ws" dir} :cookies {}})]
+      (is (= #{:estimate} (:hidden resolved)) "normalised, and the typo skipped")))
+  (testing "no hiddenFields key hides nothing"
+    (let [f (str (Files/createTempDirectory "monocle-cfg" (make-array FileAttribute 0))
+                 "/monocle.json")]
+      (spit f (json/generate-string {:version 1 :workspaces []}))
+      (is (= #{} (:hidden (views/resolve-request
+                           {:workspace/registry {:file f :default-workspace "/nonexistent/x"}}
+                           {:request-method :get :query-params {} :cookies {}})))))))

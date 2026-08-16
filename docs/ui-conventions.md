@@ -89,6 +89,14 @@ load). `crypto.randomUUID()` needs a secure context (https/localhost).
 - **Signals ride on every fragment request** (Datastar sends them automatically), so
   the server can overlay pending edits when it re-renders. A fragment must **never**
   emit `data-signals` for pending/baseline signals — that resets the user's edits.
+- **A one-shot inside a morph target must consume itself.** `data-init` runs when
+  Datastar first sees an element and when its expression *changes*; a morph that
+  re-delivers a byte-identical element preserves the node and runs nothing. So an
+  element whose whole job is to fire once (see §13) ends its expression with
+  `el.remove()` — after the `@get`, never before, since a fetch issued from a
+  detached element has nobody left to own it. Without the removal the action fires
+  the first time and then silently never again, and *which* repeat is broken depends
+  on whether some unrelated render happened to change the markup in between.
 
 ## 4. Transport rules
 
@@ -517,3 +525,90 @@ exists to put them in charge of.
 `#f5c542` pill is still yellow in dark mode, so its ink is still dark. Those tokens name
 a contrast against the *configured* color, not against the page — the same reason the
 ink is computed rather than configured.
+
+### A setting that removes what the page shows
+
+Added 2026-08-16 (`hiddenFields`). A third setting in the same file, read off the same
+parse, normalized by one gate (`issue-panel/normalize-hidden`) — everything above
+applies unchanged. Two things are specific to a setting that *subtracts*:
+
+**The vocabulary is a closed table, and it carries the synonyms.** `hideable` maps every
+row the detail page renders to the extra spellings it answers to, and a name outside it
+is skipped like an unusable pinned label. The synonyms are the point: someone editing the
+file writes what they see on screen (`"Estimate"`, `"Close reason"`,
+`"Acceptance criteria"`), not Monocle's field keys, and a setting that works only if you
+guess the internal name is a setting that reads as broken.
+
+**One name means every place that name appears.** `"dependents"` is both a `<dl>` count
+and a list section; hiding one and not the other leaves the page saying `Dependents 1`
+with nothing under it. Whatever the user is pointing at, they mean all of it.
+
+**Hiding is presentation, and stops there.** A hidden field keeps its editor route and
+its write path — the row is not rendered, the endpoint still answers. A config file that
+decided what may be *written* would be a permission system wearing a preference's
+clothes, and the first surprise would be a write refused with no visible reason.
+
+## 13. Actions the view takes on its own
+
+Added 2026-08-16 (single-match auto-open, the id jump, copy-id). §§1–12 describe things
+a user asks for by operating a control. This covers the two that happen without one: a
+view that decides it has already answered the question, and an action whose whole effect
+is on the user's machine.
+
+### A search that names a record is a jump, not a filter
+
+When the search box holds a string that IS an id in the workspace (exact, case
+insensitive, after a trim), that id becomes the entire predicate and **every other filter
+is disregarded** — `query/id-jump` + `query/id-jump-pred`. Naming a record outright is an
+unambiguous request for that record; the filters exist to find one you *cannot* name. The
+case that forces it is the common one: the default status filter hides closed issues, and
+pasting an id is exactly what someone does when chasing a closed one.
+
+Two consequences worth stating:
+
+- **Say that the filters are off.** The active-filter line is replaced, not appended to.
+  A line reading `status=open` beside a closed issue the jump reached is a worse lie than
+  no line at all.
+- **Trim at the edge.** `views/view-params` trims every param, because the whole feature
+  turns on an exact comparison and a pasted id arrives with space around it. Trimming
+  where the value *enters* also keeps `%20` out of the canonical query string, which
+  otherwise rides along for the rest of the session.
+
+### One match is an answer — open it
+
+A view narrowed to exactly one record (`query/sole-match`) opens it: the panel is what
+the user was going to click anyway. The decision is the SERVER's — it holds the match
+count and the id — and the client only moves that literal into the selection signal and
+fetches the panel, the same two statements a row click runs (§1).
+
+The mechanism is an invisible element inside `#issue-grid` carrying a `data-init`, and
+it is subject to §3's one-shot rule: **it ends with `el.remove()`.** Opening the panel
+does not re-render the list, so the element is still sitting there afterwards; dismiss
+the panel, re-run the same search, and the morph delivers a byte-identical element that
+runs nothing. Removing it makes the next delivery an insertion. This was found by trying
+it in a browser, not by reading the code.
+
+The server additionally omits the element when the sole match is already open, so the
+common case costs no markup and no fetch. And the switch is `guarded-js`-wrapped like
+every other panel change (FR-008): re-filtering with an editor open would morph the
+panel away with the text still in it.
+
+### An action with no server outcome reports in its own line
+
+Copying an id to the clipboard writes nothing to the tracker, so it does not belong in
+`#notice`. `#notice` holds the outcome of a *write* until the next round-trip replaces
+or clears it and never expires on a timer (§10) — and a copy has no round-trip to be
+replaced by, which makes this the one place a timer is the right way to clear a message.
+It gets its own shell element (`#copied`), empty at rest and hidden by
+`.copy-notice:empty` — rung (c), so no signal has to exist before the first frame.
+
+- **Handle the failure path.** `navigator.clipboard.writeText` rejects (it needs a secure
+  context and a focused document); a silent no-op is indistinguishable from a successful
+  copy of the wrong thing, and the user finds out by pasting.
+- **ALT is the free modifier on a row click.** Ctrl/Cmd/Shift already fall through to the
+  row's real link (open in a tab, new window, select) — Alt is the one a browser gives no
+  click meaning to, which is why it is the one available to take a new one.
+- **A pointer-only action is not an action.** Alt+click costs a dense list row no space,
+  so the list gets it and nothing else; the keyboard path is an ordinary `<button>` in
+  the detail panel, where there is one record and room for one (§10's rule, and the same
+  density argument the panel's always-visible pencil settles).

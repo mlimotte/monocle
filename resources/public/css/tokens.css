@@ -220,6 +220,24 @@
   --mc-tree-toggle-hover-fg: var(--mc-link-fg);
   --mc-tree-toggle-size: 0.8rem;
 
+  /* relation table (Dependencies / Dependents) — scanned, not read, so the
+     chrome is a hairline and nothing else. The rule is DIMMER than --mc-line:
+     it separates rows inside a block that already has a heading, where a full
+     table border would read as a second panel. */
+  --mc-relation-pad-y: 0.15rem;
+  --mc-relation-pad-x: 0.4rem;
+  --mc-relation-size: var(--mc-font-size-sm);
+  --mc-relation-line: light-dark(#eceff5, #262e3b);
+  --mc-relation-kind-fg: var(--mc-muted-fg);
+  --mc-relation-status-fg: var(--mc-muted-fg);
+
+  /* copy-id control + its confirmation line */
+  --mc-copy-btn-fg: var(--mc-muted-fg);
+  --mc-copy-btn-hover-fg: var(--mc-link-fg);
+  --mc-copy-btn-size: var(--mc-font-size-sm);
+  --mc-copy-notice-bg: light-dark(#1b1f2a, #2c3545);
+  --mc-copy-notice-fg: light-dark(#ffffff, #e6ebf5);
+
   /* nav freshness stamp */
   --mc-asof-fg: var(--mc-muted-fg);
   --mc-asof-size: var(--mc-font-size-xs);

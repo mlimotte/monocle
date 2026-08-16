@@ -70,14 +70,22 @@
       {"data-attr:data-dirty" "(($dcount||0)>0)?'1':''"
        :data-signals__ifmissing
        (let [ms (System/currentTimeMillis)]
-         (cheshire/generate-string {"asof" ms "now" ms}))}
+         (cheshire/generate-string {"asof" ms "now" ms "copied" ""}))}
       [:main
        ;; The document's only h1. Visually hidden by design: the nav brand is
        ;; the visual anchor and the pages carry no printed title — but a page
        ;; with no h1 starts its heading outline at the panel's h3, which is
        ;; what a screen reader navigates by.
        [:h1.visually-hidden title]
-       body]]])))
+       body]
+      ;; The copy line (views/copy-id-js). Here rather than in the list page's
+      ;; shell because the standalone issue page copies too, and here rather
+      ;; than in #notice because nothing was written — see copy-id-js. role
+      ;; status announces it without taking focus off whatever was clicked;
+      ;; empty is the resting state and `.copy-notice:empty` hides it, so no
+      ;; signal has to exist before the first frame.
+      [:span#copied.copy-notice
+       {:role "status" :aria-live "polite" "data-text" "$copied"}]]])))
 
 (defn render-html
   "Ring response wrapping `body` in the page shell. `opts` goes to `page-shell`."
@@ -153,10 +161,17 @@
 
 (defn view-params
   "Parse the shared view params (contracts/http-routes.md) from a request.
-   Blank values are dropped; :page defaults to 1."
+   Blank values are dropped; :page defaults to 1.
+
+   Every value is TRIMMED here, at the edge, so nothing downstream has to
+   wonder. Surrounding space is never meant: it arrives from a paste into the
+   search box or from a hand-edited address, and untrimmed it makes a filter
+   silently match nothing, an id fail to be recognised as one, and the
+   canonical query string carry `%20` for the rest of the session."
   [req]
   (let [qp (:query-params req)
-        p  (fn [k] (let [v (get qp k)] (when-not (string/blank? v) v)))]
+        p  (fn [k] (let [v (some-> (get qp k) string/trim)]
+                     (when-not (string/blank? v) v)))]
     {:q        (p "q")
      :status   (p "status")
      :type     (p "type")
@@ -223,15 +238,48 @@
 ;; The issue grid — the #issue-grid morph target (shared renderer)
 ;; ---------------------------------------------------------------------------
 
+(def ^:private copy-notice-ms
+  "How long the \"Copied …\" line stays up. Long enough to read one short
+   line, short enough to be gone before it is in the way."
+  1600)
+
+(defn copy-id-js
+  "Datastar click expression copying `id` to the clipboard and saying so in the
+   shell's #copied line.
+
+   Rung (d) throughout: the id is a server-computed literal (Principle VI), and
+   the only state is a momentary message signal — nothing is derived in the
+   browser and nothing is written to the tracker.
+
+   That last point is why the message does NOT go to #notice. #notice holds the
+   outcome of a WRITE until the next round-trip replaces or clears it, and never
+   expires on a timer (ui-conventions §10) — a copy has no round-trip to be
+   replaced by, so a timer is the only thing that can clear it, and the
+   distinction is worth keeping in the markup as well as in the prose.
+
+   `writeText` needs a secure context, which localhost is. Its rejection path is
+   handled rather than dropped: a silent no-op is indistinguishable from a
+   successful copy, and the user finds out by pasting the wrong thing."
+  [id]
+  (str "navigator.clipboard.writeText(" (cheshire/generate-string id) ")"
+       ".then(()=>{$copied=" (cheshire/generate-string (str "Copied " id)) "},"
+       "()=>{$copied=" (cheshire/generate-string (str "Could not copy " id)) "})"
+       ".then(()=>{setTimeout(()=>{$copied=''}," copy-notice-ms ")})"))
+
 (defn- open-issue-js
   "Datastar click expression opening `id` in the detail panel: set the single
    $gissue signal, fetch ONLY the panel (D2 — the list is not re-rendered).
    The id enters the JS context via cheshire (Principle VI). Modified clicks
    fall through to the row's real link (FR-038). el.focus() moves focus onto
    the row itself, so a click on the title LINK marks the row the same way a
-   click on any other cell does (the link would otherwise keep focus)."
+   click on any other cell does (the link would otherwise keep focus).
+
+   ALT (Option on a Mac) is the exception among the modifiers: it copies the
+   id instead of opening anything. It is the one modifier a browser gives no
+   meaning to on a click, which is why it is the one free to take a new one."
   [id]
-  (str "if(!(evt.ctrlKey||evt.metaKey||evt.shiftKey)){evt.preventDefault();"
+  (str "if(evt.altKey){evt.preventDefault();" (copy-id-js id) "}"
+       "else if(!(evt.ctrlKey||evt.metaKey||evt.shiftKey)){evt.preventDefault();"
        ;; FR-008: opening another issue morphs the panel away, taking any open
        ;; editor's text with it — so warn first. The guard is declarative
        ;; (Principle IV.4: confirm() over a server-named signal is UI
@@ -247,6 +295,37 @@
    refetch the (now empty) panel — a state change, not a CSS hide."
   (editors/guarded-js
    (str "$gissue='';@get('/panel'+" (grid/signal-query-js extra-filters) ")")))
+
+(defn- auto-open-single
+  "Narrowing the list to ONE issue opens it. The element is invisible; its whole
+   job is a `data-init` that moves the id the SERVER picked into $gissue and
+   fetches the panel — the same two statements a row click runs, and rung (d)
+   for the same reason (§1: the browser never works the value out, it only
+   moves one the server named).
+
+   **It is a one-shot, and it consumes itself** — the last statement is
+   `el.remove()`. That is not tidiness, it is what makes it fire a second time.
+   `data-init` runs when Datastar first sees the element and when its expression
+   CHANGES; a morph that re-delivers a byte-identical element preserves the node
+   and runs nothing (§8). Opening the panel does not re-render the list, so the
+   element would still be sitting there afterwards — and dismissing the panel
+   and re-running the same search would deliver exactly that identical element
+   and silently do nothing. Removing it makes the next delivery an insertion.
+
+   The removal comes AFTER `@get`, not before: an `@get` issued from a detached
+   element is a fetch nobody is left to own. Verified in the browser rather than
+   reasoned about — the fetch completes and the panel lands.
+
+   Guarded like every other panel switch (FR-008): re-filtering with an editor
+   open would morph the panel away with the text still in it. Declining leaves
+   the element in place, un-fired, which is the right reading of \"no\"."
+  [id]
+  [:div.auto-open
+   {:hidden true
+    "data-init" (editors/guarded-js
+                 (str "$gissue=" (cheshire/generate-string id) ";"
+                      "@get('/panel'+" (grid/signal-query-js extra-filters) ");"
+                      "el.remove()"))}])
 
 (def ^:private type-icons
   "issue type → glyph, ordered for the legend. Unknown types fall back to •
@@ -492,8 +571,13 @@
    dimension name, so the chooser row needs no captions and stays one line
    tall. The label chooser leads with the configured pinned labels (web/labels)
    — those are offered whether or not anything currently carries them, because
-   a workflow label with nothing on it is a question worth being able to ask."
-  [params all-issues statuses match-count pinned]
+   a workflow label with nothing on it is a question worth being able to ask.
+
+   `:jump` is the issue the search box NAMED (query/id-jump). When there is
+   one, the active-filter line says the other filters are being ignored rather
+   than listing them as if they still applied — a line that reads
+   `status=open` beside a closed issue is worse than no line."
+  [params all-issues {:keys [statuses match-count pinned jump]}]
   (let [opt     (fn [label-txt vs] (cons ["" label-txt] (map #(vector % %) vs)))
         selects [{:param :type :signal (signal-of :type)
                   :options (opt "Type" (sort (distinct (keep :type all-issues))))}
@@ -516,7 +600,15 @@
                                    :filters extra-filters
                                    :selects selects
                                    :extra   (status-checks params statuses)})
-     (when (filters-active? params)
+     (cond
+       jump
+       [:p.active-filters
+        [:span.muted "Jumped to "] [:code (:id jump)]
+        [:span.muted " — the search box names an issue, so every other filter "
+         "is ignored. "]
+        (clear-filters-link)]
+
+       (filters-active? params)
        [:p.active-filters
         [:span.muted "Active filters: "]
         (->> filter-params
@@ -553,10 +645,18 @@
           (issue-grid-shell query (bd-error ws res))
           (let [now        (jt/instant)
                 parsed     (issue/parse-list (:out res))
+                ;; an id in the search box is a JUMP: that issue replaces the
+                ;; whole predicate, so it stays reachable under filters that
+                ;; would otherwise hide it (a closed issue, most often — which
+                ;; is exactly when someone types an id)
+                jump       (query/id-jump (:q params) parsed)
                 roots      (-> parsed
                                tree/assemble
-                               (query/filter-tree (query/filter-pred params))
+                               (query/filter-tree (if jump
+                                                    (query/id-jump-pred (:id jump))
+                                                    (query/filter-pred params)))
                                (query/sort-tree (:sort params) (:dir params)))
+                sole       (query/sole-match roots)
                 page-roots (query/paginate roots (:page params) page-size)
                 ;; collapsed subtrees are OMITTED, not hidden: the rows the
                 ;; document holds are the rows on screen, so the count, the
@@ -578,8 +678,15 @@
                                                        (grid/sort-link base p sk label extra-filters))
                                                      sort-links)))
                                (grid/sort-header base p sort-key header extra-filters th-attrs)))
-              :toolbar     (toolbar params parsed statuses (query/count-matches roots)
-                                    pinned)
+              :toolbar     (toolbar params parsed
+                                    {:statuses    statuses
+                                     :match-count (query/count-matches roots)
+                                     :pinned      pinned
+                                     :jump        jump})
+              ;; the whole view narrowed to one issue → open it, unless it is
+              ;; already the open one
+              :effects     (when (and sole (not= (:id sole) (:issue params)))
+                             (auto-open-single (:id sole)))
               :pagination  (grid/pagination base params (count roots)
                                             {:unit      "top-level issue"
                                              :page-size page-size
@@ -656,7 +763,7 @@
    conditions. `standalone?` drops the panel chrome (dismiss, open-full-page)
    for the /issue/:id page. `wsr` is the map from `resolve-workspace`.
    Returns {:element hiccup :found? bool}."
-  [{bd :beads/client} {:keys [ws unknown-ws pinned]} params
+  [{bd :beads/client} {:keys [ws unknown-ws pinned hidden]} params
    & {:keys [standalone?]}]
   (let [query   (or (grid/query-string params extra-filters) "?page=1")
         id      (:issue params)
@@ -693,7 +800,9 @@
                                      :comments (:comments parsed)
                                      :query query :open-js open
                                      :dismiss-js dismiss
+                                     :copy-js copy-id-js
                                      :pinned pinned
+                                     :hidden hidden
                                      ;; the read succeeded, so editing is safe
                                      ;; to offer (FR-007)
                                      :editable? true})
@@ -722,11 +831,11 @@
    cookie (docs/decisions.md 2026-08-13). An unresolvable ?ws is left in the
    params as submitted: the address keeps saying what was asked for.
 
-   `:pinned` and `:theme` ride along because they come out of the SAME parse of
-   the same file — the user's config file holds all three — so carrying them
-   costs no extra read, and an edit takes effect on the next request like the
-   workspace list does. `:theme` stays RAW: its one consumer is `page-shell`,
-   so that is where the single normalize gate belongs."
+   `:pinned`, `:theme` and `:hidden` ride along because they come out of the
+   SAME parse of the same file — the user's config file holds all of them — so
+   carrying them costs no extra read, and an edit takes effect on the next
+   request like the workspace list does. `:theme` stays RAW: its one consumer
+   is `page-shell`, so that is where the single normalize gate belongs."
   [ctx req]
   (let [params     (view-params req)
         reg-cfg    (:workspace/registry ctx)
@@ -738,6 +847,7 @@
      :selectable selectable
      :pinned     (labels/normalize (:pinned-labels registry))
      :theme      (:theme registry)
+     :hidden     (panel/normalize-hidden (:hidden-fields registry))
      :ws         ws
      :unknown-ws unknown-ws}))
 

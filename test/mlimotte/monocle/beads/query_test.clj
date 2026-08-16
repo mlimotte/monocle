@@ -43,7 +43,40 @@
         "ancestors retained, no-match subtree (other) dropped entirely")
     (is (= [false false true] (mapv :match? rows))
         "ancestors are context, not matches (FR-002f)")
-    (is (= 1 (query/count-matches kept)) "the count counts matches only")))
+    (is (= 1 (query/count-matches kept)) "the count counts matches only")
+    (is (= ["g.1.1"] (mapv :id (query/matches kept)))
+        "matches returns the matching nodes, context excluded")
+    (is (= "g.1.1" (:id (query/sole-match kept)))
+        "exactly one match — the caller opens it")))
+
+(deftest sole-match-is-nil-unless-there-is-exactly-one
+  (let [roots (tree/assemble [{:id "a" :title "needle"} {:id "b" :title "needle"}
+                              {:id "c" :title "hay"}])]
+    (is (nil? (query/sole-match (query/filter-tree roots #(= "needle" (:title %)))))
+        "two matches is not an answer")
+    (is (nil? (query/sole-match (query/filter-tree roots #(= "gold" (:title %)))))
+        "no match is not an answer")
+    (is (= "c" (:id (query/sole-match (query/filter-tree roots #(= "hay" (:title %)))))))))
+
+(deftest an-id-in-the-search-box-is-a-jump-not-a-filter
+  (let [issues [{:id "thread-xyz" :status "closed" :title "Gone"}
+                {:id "thread-abc" :status "open" :title "thread-xyz mentioned here"}]]
+    (testing "exact, case-insensitive, and the caller's params are already trimmed"
+      (is (= "thread-xyz" (:id (query/id-jump "thread-xyz" issues))))
+      (is (= "thread-xyz" (:id (query/id-jump "THREAD-XYZ" issues))))
+      (is (= "thread-xyz" (:id (query/id-jump "  thread-xyz  " issues)))))
+    (testing "no jump when nothing carries that id outright"
+      (is (nil? (query/id-jump "thread" issues)) "a prefix is not a name")
+      (is (nil? (query/id-jump "xyz" issues)) "nor is a suffix")
+      (is (nil? (query/id-jump "" issues)))
+      (is (nil? (query/id-jump nil issues))))
+    (testing "the jump predicate selects that issue and only that issue"
+      (let [pred (query/id-jump-pred "thread-xyz")]
+        (is (true? (pred (first issues))))
+        (is (false? (pred (second issues))))
+        (is (= ["thread-xyz"]
+               (mapv :id (query/matches (query/filter-tree (tree/assemble issues) pred))))
+            "a closed issue is reachable by id — no status filter is consulted")))))
 
 ;; ── bd's flag semantics are authoritative (FR-024c) ─────────────────────────
 ;; Compared against id sets captured from real `bd list` flags at the same
