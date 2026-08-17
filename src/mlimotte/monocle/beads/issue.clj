@@ -40,19 +40,32 @@
          rels)))
 
 (defn parse-comments
-  "`bd comments <id> --json` output → [{:id :author :text :created-at}].
-   Shape VERIFIED 2026-08-13 against bd 1.0.3 by creating a comment in a
+  "`bd comments <id> --json` output → [{:id :author :text :created-at}], oldest
+   FIRST. Shape VERIFIED 2026-08-13 against bd 1.0.3 by creating a comment in a
    scratch workspace (resolves research.md O1): objects carry id, issue_id,
    author, text, created_at. `bd show --long` inlines the SAME objects under
-   `comments`, so this parses both."
+   `comments`, so this parses both.
+
+   **The order is established here, not left to bd.** bd happens to emit them
+   oldest-first today, but it contracts nothing, and a log read out of order is
+   wrong in a way nobody notices until the conversation stops making sense. One
+   sort here covers both source shapes.
+
+   The tiebreak is load-bearing rather than defensive: bd reports `created_at`
+   to the SECOND (measured 2026-08-17 — two comments added in one second come
+   back with identical timestamps), so the timestamp alone does not order them.
+   Comment ids are UUIDv7, whose leading bytes ARE the timestamp at millisecond
+   precision, so they sort by time within the second."
   [arr]
-  (mapv (fn [{:keys [id author text created_at]}]
-          (cond-> {}
-            id         (assoc :id id)
-            author     (assoc :author author)
-            text       (assoc :text text)
-            created_at (assoc :created-at (parse-instant created_at))))
-        arr))
+  (->> arr
+       (mapv (fn [{:keys [id author text created_at]}]
+               (cond-> {}
+                 id         (assoc :id id)
+                 author     (assoc :author author)
+                 text       (assoc :text text)
+                 created_at (assoc :created-at (parse-instant created_at)))))
+       (sort-by (juxt :created-at :id))
+       vec))
 
 (def ^:private field-specs
   "bd JSON key → [monocle key, convert]. A convert returning nil drops the key."

@@ -247,6 +247,33 @@
   --mc-relation-kind-fg: var(--mc-muted-fg);
   --mc-relation-status-fg: var(--mc-muted-fg);
 
+  /* comments — the append-only log on the detail page (ui-conventions §14).
+     Denser than the long-form sections above it: a run of short comments has
+     to scan as a conversation, so the chrome line is xs, entries are parted by
+     the relation table's hairline rather than by whitespace, and the bodies
+     keep the --mc-font-size-sm every other long-form body uses. */
+  --mc-comment-pad-y: 0.35rem;
+  --mc-comment-line: var(--mc-relation-line);
+  --mc-comment-meta-fg: var(--mc-muted-fg);
+  --mc-comment-meta-gap: 0.4rem;
+  --mc-comment-text-gap: 0.15rem;
+  --mc-comment-count-fg: var(--mc-muted-fg);
+  --mc-comment-count-size: var(--mc-font-size-xs);
+  /* The keyword pill (QUESTION:, GUIDANCE:, …) gets its OWN pair rather than
+     the label pill's. A label is data about the issue; a keyword is the
+     author's framing of one line of a conversation. Two things that different
+     must not read as the same chip in the same panel. */
+  --mc-comment-tag-bg: light-dark(#e4edfa, #21303f);
+  --mc-comment-tag-fg: light-dark(#26507f, #8fc0ec);
+  --mc-comment-tag-pad-x: 0.4rem;
+  --mc-comment-tag-weight: 600;
+  --mc-comment-add-fg: var(--mc-link-fg);
+  /* shorter than --mc-editor-longform-min-h: a comment is a remark, and a box
+     sized for a whole description asks for one */
+  --mc-comment-draft-min-h: 4.5rem;
+  --mc-comment-hint-fg: var(--mc-muted-fg);
+  --mc-comment-hint-size: var(--mc-font-size-xs);
+
   /* copy-id control + its confirmation line */
   --mc-copy-btn-fg: var(--mc-muted-fg);
   --mc-copy-btn-hover-fg: var(--mc-link-fg);

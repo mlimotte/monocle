@@ -70,6 +70,34 @@
     (is (= "hello" (:text c)))
     (is (instance? java.time.Instant (:created-at c)))))
 
+(deftest comments-come-back-oldest-first
+  ;; The order is established by the parser, not taken on trust from bd.
+  (is (= ["a" "b" "c"]
+         (mapv :text (issue/parse-comments
+                      [{:text "c" :created_at "2026-08-13T20:06:45Z"}
+                       {:text "a" :created_at "2026-08-13T20:06:43Z"}
+                       {:text "b" :created_at "2026-08-13T20:06:44Z"}])))))
+
+(deftest comments-in-the-same-second-are-ordered-by-their-uuidv7-id
+  ;; bd reports created_at to the SECOND (measured 2026-08-17: two comments
+  ;; added in one second come back with identical timestamps), so the timestamp
+  ;; alone cannot order them. The ids are UUIDv7 — time-ordered by construction.
+  (let [at "2026-08-17T13:13:03Z"]
+    (is (= ["first" "second"]
+           (mapv :text (issue/parse-comments
+                        [{:id "01a00fda-a773-7850-9c7e-261d6c26d11b"
+                          :text "second" :created_at at}
+                         {:id "01a00fda-a5e6-727c-9dbf-c459d1d6dac6"
+                          :text "first" :created_at at}]))))))
+
+(deftest a-comment-missing-its-timestamp-still-parses
+  ;; bd never omits created_at, but a sort that throws on a sparse record would
+  ;; take the whole panel down for one malformed entry.
+  (is (= ["undated" "dated"]
+         (mapv :text (issue/parse-comments
+                      [{:text "dated" :created_at "2026-08-13T20:06:43Z"}
+                       {:text "undated"}])))))
+
 (deftest date-cell-branches-and-fallback
   (let [t #(java.time.Instant/parse %)]
     (is (= :closed (:event (issue/date-cell {:closed-at (t "2026-01-01T00:00:00Z")

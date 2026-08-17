@@ -953,3 +953,45 @@
            {:type "button"
             "data-on:click" (str "$" open? "=false;$" pending "=''")} "✕"]]]))
      (when message [:p.field-message.field-message-invalid message])]))
+
+;; ---------------------------------------------------------------------------
+;; Comments — an append-only log, one entry at a time
+;; ---------------------------------------------------------------------------
+
+(def comment-route "/issue/comment")
+
+(defn comments-element-id
+  "The `#comments-<hex(id)>` morph target: the whole comment section,
+   re-rendered from the tracker's current comments after every add — the same
+   rule the label block follows, and for the stronger reason that a comment
+   stream is the one place a SECOND author's writes show up."
+  [id] (str "comments-" (hex-id id)))
+
+(defn comment-draft-signal
+  "The comment being written. There is no baseline and no dirty flag: a comment
+   REPLACES nothing, so there is no stored value to compare it against and
+   nothing for a conflict check to protect (ui-conventions §14).
+
+   Deliberately outside `dcount`, like the new-issue draft and the close
+   reason: an unsent draft is not an unsaved edit to a field, and warning about
+   one on every navigation trains the user to dismiss the warning that does
+   matter."
+  [id] (str "cm_" (hex-id id)))
+
+(defn comment-open-signal
+  "Whether the add-comment editor is open."
+  [id] (str "co_" (hex-id id)))
+
+(defn comment-draft-element-id
+  "The `<textarea>`'s own id. It exists so the affordance can hand it the
+   caret: the add control HIDES ITSELF when it opens the editor, so a keyboard
+   user who activates it is left with focus on `<body>` and has to tab forward
+   through the rest of the document to reach the box they just asked for
+   (ui-conventions §10 — an affordance a keyboard cannot use is not one).
+   Moving focus is UI bookkeeping, which rung (d) permits; the id is
+   server-generated hex, so no request value reaches the expression."
+  [id] (str "cmt-" (hex-id id)))
+
+(defn comment-url
+  [{:keys [id ws]}]
+  (str comment-route "?id=" (enc id) "&ws=" (enc ws)))

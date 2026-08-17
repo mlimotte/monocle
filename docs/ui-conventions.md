@@ -670,3 +670,96 @@ It gets its own shell element (`#copied`), empty at rest and hidden by
   so the list gets it and nothing else; the keyboard path is an ordinary `<button>` in
   the detail panel, where there is one record and room for one (§10's rule, and the same
   density argument the panel's always-visible pencil settles).
+
+## 14. An append-only log
+
+Added 2026-08-17 (the detail page's comments section). §10 covers a field that becomes
+its own editor and §11 a control whose value is a set. A comment stream is neither: it
+**replaces nothing**. Every rule below falls out of that one fact.
+
+### No baseline, no conflict check — and here that is not an exemption
+
+§10's CAS baseline compares the value the editor was seeded with against a fresh read.
+An append has no seed: there is no stored value it is about to overwrite, so there is
+nothing to compare and nothing a comparison could protect. Labels are *exempted* from
+the baseline (FR-002a) because a set operation makes it unnecessary; a log has no
+baseline to exempt.
+
+The re-read after the write stays, and it is doing more work here than anywhere else in
+the app. Elsewhere it is honesty — never show a value the tracker does not hold. A log is
+the one surface a **second author** writes to, so the re-read is also how their entry
+arrives; without it the user sees their own comment land in a conversation that has
+silently moved on.
+
+### No removal, because the tracker has none
+
+`bd comments add` is the whole vocabulary — no edit, no delete. So the block has no
+per-entry control, and none of the §12/US5 machinery a destructive action needs (a
+confirmation that names its target, an asymmetry between add and remove). **Do not add a
+UI affordance the store cannot honour**, and do not simulate one by hiding an entry: a
+delete that only this app believes in is worse than no delete.
+
+The same fact reaches the *writer*: text committed here cannot be taken back, which is
+why nothing normalises it on the way in (see the pill below).
+
+### Order is established by the parser, and needs a tiebreak
+
+A log read out of order is wrong in a way nobody notices until the conversation stops
+making sense, so the order is not taken on trust from the store — `issue/parse-comments`
+sorts, once, covering every source shape.
+
+**The timestamp alone is not enough.** bd reports `created_at` to the second (measured:
+two comments added inside one second come back with identical stamps), so the sort needs
+a second key. Comment ids are UUIDv7, whose leading bytes *are* the timestamp at
+millisecond precision — `[created-at id]` orders within the second for free. Where a
+store gives a monotonic id, use it; where it does not, say so rather than pretending the
+order is total.
+
+### Enter is data, so the keyboard commit is a chord
+
+§10's single-line editors commit on Enter and its long-form ones do not, "so it commits
+only through its explicit affordance". A comment box is long-form and *also* wants a
+keyboard path — the whole interaction is typing. ⌘/Ctrl+Enter is that path, beside an
+ordinary button; plain Enter inserts a newline, as it must, because line structure is
+half of what a comment carries.
+
+### A reveal that hides its own trigger has to hand over the caret
+
+The add control sets a signal and disappears behind `data-show`. A pointer user then
+clicks the box; a **keyboard user is left on a detached `<body>`** and has to tab forward
+through the document to reach the thing they just asked for. So the affordance moves the
+caret itself — `requestAnimationFrame(() => document.getElementById('<server-built
+id>')?.focus())`, one frame late because focusing a `display:none` element fails
+silently.
+
+That is rung (d) doing focus bookkeeping, which §1 permits by name, and the id is
+server-generated hex, so no request value enters the expression (§5). `autofocus` is NOT
+the answer: it fires when an element is inserted, and this one was already in the DOM,
+merely hidden.
+
+### A convention inside the user's own text is display, and stays display
+
+The author may open a comment with an all-caps keyword — `QUESTION:` (answer before
+writing code), `GUIDANCE:` (a constraint, just follow it). Monocle renders that as a
+pill. Three rules make it safe:
+
+- **The vocabulary is open.** Any all-caps word reads as a pill; the two above are not a
+  list in the code. A closed list silently drops the third word the user invents, and the
+  user would have no way to tell that from a bug.
+- **The parse is conservative in exactly one direction.** The colon must end the word
+  (`URL:https://…` and `TODO:see#4` are not pills — a pill that swallows the start of a
+  sentence is worse than none) and the word is length-capped, so a shouted clause ending
+  in a colon stays prose.
+- **Nothing is rewritten on the way in.** The prefix is stored verbatim and stripped only
+  from the *rendered* body, so it appears once. Normalising at write time would be
+  irreversible in an append-only store — and it would silently diverge from what `bd show`
+  prints in a terminal, which is the other place this text is read.
+
+### Density: a log is many blocks, so it cannot look like one
+
+The long-form fields above it are single blocks that read as blocks — Pico's `<pre>`
+surface suits them. Applied per entry, that same surface becomes one full-width box per
+remark, and it buries the hairline that is meant to be separating them. The log flattens
+it: no bullet, no box, one small chrome line (pill, author, time) and the text under it,
+with the relation table's hairline between entries. Same argument as §9's relation
+tables, one level down.

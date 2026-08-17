@@ -11,6 +11,13 @@
    that may bury the issue the user asked for — in a hairline table, because
    the two lists are scanned rather than read.
 
+   The comment log is the one section that is also a WRITE target
+   (`comment-block`, ui-conventions.md §14): append-only, oldest first, with a
+   pill for an all-caps keyword the author led with. It lives here rather than
+   in `web/editors` because it is a section of the RECORD — its list is the
+   bulk of it and only its box is an editor — and because these timestamps are
+   formatted here. `web/editors` still owns every name it uses.
+
    Rendering only. Callers supply the issue map, comments, and the Datastar
    click expressions (`open-js`, `dismiss-js`, `copy-js`) — this namespace does
    no data access and knows no signal names of its own: the editable fields
@@ -169,11 +176,119 @@
        [:table.relation-table
         [:tbody (map #(relation-row ws open-js kind? %) rels)]]])))
 
-(defn- comment-item [{:keys [author text created-at]}]
-  [:li.panel-comment
-   [:div.muted author
-    (when created-at [:span {:title (str created-at)} " · " (fmt-inst created-at)])]
-   [:pre.longform text]])
+;; ---------------------------------------------------------------------------
+;; Comments — an append-only log (ui-conventions.md §14)
+;; ---------------------------------------------------------------------------
+
+(def ^:private prefix-re
+  "A comment's leading KEYWORD, if it has one: an all-caps first word followed
+   by a colon and then whitespace or nothing.
+
+   The lookahead is what keeps it honest — without it `URL:https://…` and
+   `TODO:see#4` become pills, and a pill that swallows the start of a sentence
+   is worse than no pill. The 24-character ceiling is the other half: a shouted
+   clause ending in a colon is prose, not a tag, and rendering it as a pill
+   would be a chip the width of the panel."
+  #"^([A-Z][A-Z0-9_-]{0,23}):(\s|$)")
+
+(defn comment-prefix
+  "A comment's text → `[prefix body]` when it opens with one, nil otherwise.
+
+   The convention is the USER'S, not Monocle's: `QUESTION:` (answer before
+   writing code) and `GUIDANCE:` (a constraint, just follow it) are the two
+   that prompted this, but nothing here knows those two words. Any all-caps
+   keyword reads as a pill, because a closed list would silently drop the third
+   word the user invents.
+
+   Display only — the prefix stays in the stored text and is never rewritten on
+   the way in (comments are append-only, so a normalisation at write time could
+   never be taken back)."
+  [text]
+  (let [s (str text)]
+    (when-let [[_ word] (re-find prefix-re s)]
+      [word (string/triml (subs s (inc (count word))))])))
+
+(defn- comment-item
+  "One entry: a single chrome line — the pill, who wrote it, when — and the
+   text under it. Two lines rather than a table row because the body is prose
+   of any length, and the chrome line stays one line so a run of short comments
+   scans like a log."
+  [{:keys [author text created-at]}]
+  (let [[tag body] (or (comment-prefix text) [nil text])]
+    [:li.panel-comment
+     [:div.comment-head
+      (when tag [:span.comment-tag tag])
+      [:span.comment-author (or author "unattributed")]
+      (when created-at
+        [:span.comment-when {:title (str created-at)} (fmt-inst created-at)])]
+     (when (seq (str body)) [:pre.longform.comment-text (str body)])]))
+
+(defn comment-block
+  "The `#comments-<hex(id)>` morph target: the log, oldest first, plus the one
+   affordance that appends to it. Rendered by the panel AND patched back by the
+   add handler, so — ui-conventions §3 — this is the only place its stamp is
+   built.
+
+   **Nothing removes a comment**, because bd offers no way to: `comments add`
+   is the whole vocabulary. That is the one place this block is simpler than
+   the label block it otherwise mirrors — no per-entry control, and so no
+   confirmation to design.
+
+   The add box sits BELOW the list because the list is chronological: the end
+   of the conversation is where the next line goes."
+  [{:keys [id] :as target} comments {:keys [editable? message]}]
+  (let [draft (editors/comment-draft-signal id)
+        open? (editors/comment-open-signal id)
+        box   (editors/comment-draft-element-id id)
+        post  (str "@post('" (editors/comment-url target) "')")]
+    [:section {:id (editors/comments-element-id id) :class "panel-comments"}
+     [:h4 "Comments"
+      (when (seq comments) [:span.comment-count (count comments)])]
+     (when (seq comments)
+       [:ul.comment-list (map comment-item comments)])
+     (when editable?
+       (list
+        [:button.comment-add
+         {:type "button" :title "Add a comment"
+          :data-show (str "!$" open?)
+          ;; the caret follows the reveal — see `comment-draft-element-id`.
+          ;; One frame late so the box is displayed before it is focused;
+          ;; focusing a `display:none` element fails silently.
+          "data-on:click" (str "$" open? "=true;requestAnimationFrame(()=>"
+                               "document.getElementById('" box "')?.focus())")}
+         "＋ comment"]
+        [:div.comment-editor {:data-show (str "$" open?)}
+         [:textarea.field-textarea.comment-draft
+          {:id box :rows 4 :spellcheck "false"
+           :data-bind draft
+           :placeholder "QUESTION: should this wait for the schema change?"
+           ;; set explicitly as well as bound, so the submit control's
+           ;; disabled-until-typed expression sees the value on this keystroke
+           ;; rather than after data-bind's own listener happens to run
+           "data-on:input" (str "$" draft "=evt.target.value;")
+           ;; Enter is DATA here — a comment is prose and its line structure is
+           ;; the point — so the keyboard commit is the modified chord every
+           ;; multi-line box uses, and the button beside it is the plain path.
+           "data-on:keydown"
+           (str "if(evt.key==='Enter'&&(evt.metaKey||evt.ctrlKey)){"
+                "evt.preventDefault();if(($" draft "||'').trim()){" post "}}"
+                "else if(evt.key==='Escape'){evt.preventDefault();"
+                "$" open? "=false;$" draft "=''}")}]
+         [:p.comment-hint
+          "Optionally open with a word in CAPS and a colon — "
+          [:code "QUESTION:"] " to be answered before any code, "
+          [:code "GUIDANCE:"] " to just follow. It renders as a pill."]
+         [:span.field-actions
+          [:button.field-commit
+           {:type "button" "data-indicator:fetching" ""
+            "data-attr:disabled" (str "!($" draft "||'').trim()")
+            "data-on:click" post}
+           "Add comment"]
+          [:button.field-cancel
+           {:type "button"
+            "data-on:click" (str "$" open? "=false;$" draft "=''")}
+           "Cancel"]]]))
+     (when message [:p.field-message.field-message-invalid message])]))
 
 (defn panel-shell
   "The #issue-panel morph target wrapper — the ONE place that id/class/
@@ -235,7 +350,7 @@
         {:keys [id title status type priority assignee owner labels parent
                 created-at updated-at started-at closed-at close-reason
                 description design acceptance notes estimated-minutes
-                created-by comment-count dependency-count dependent-count
+                created-by dependency-count dependent-count
                 dependencies dependents]} issue
         ed {:ws ws :id id :editable? editable? :hidden hidden}]
     (panel-shell
@@ -307,7 +422,11 @@
       (date-row ed :closed "Closed" closed-at)
       ;; set at close time, unamendable
       (meta-row ed :close-reason "Close reason" close-reason)
-      (meta-row ed :comments "Comments" comment-count)
+      ;; No `Comments <n>` row: the section below carries its own count, and
+      ;; bd does not report `comment_count` on `show --long` at all (measured
+      ;; 2026-08-17 — three comments in, the key absent), so this row was a
+      ;; number that was usually missing and, when present, could disagree with
+      ;; the list right under it.
       (meta-row ed :dependencies "Dependencies" dependency-count)
       (meta-row ed :dependents "Dependents" dependent-count)]
      ;; The prompt is always rendered and shown by a signal, so it is a stable
@@ -332,7 +451,10 @@
        (relation-list ws open-js "Dependencies" dependencies))
      (when-not (hidden :dependents)
        (relation-list ws open-js "Dependents" dependents))
-     (when (and (seq comments) (not (hidden :comments)))
-       [:section.panel-comments
-        [:h4 "Comments"]
-        [:ul (map comment-item comments)]]))))
+     ;; Last, and rendered even with nothing in it when the workspace can be
+     ;; written to: an issue with no comments must still be commentable, the
+     ;; same reason the label block is always there. Read-only and empty, it
+     ;; would be a heading over nothing, so it is omitted.
+     (when (and (not (hidden :comments)) (or editable? (seq comments)))
+       (comment-block {:id id :ws (:path ws)} comments
+                      {:editable? (boolean editable?)})))))

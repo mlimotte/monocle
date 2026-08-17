@@ -900,3 +900,43 @@ bar looks like. The alternative considered and rejected was an app-frame layout 
 a full-height flex column, `main` as the scroll container): it removes the offset
 arithmetic entirely, but changes the page's scroll model, browser scroll restoration, and
 the `scrollIntoView` in the roving-focus glue — too much for pinning a bar.
+
+## 2026-08-17 — Comments become a section with a write path, and the count row goes
+
+**Decision.** The panel's bare `<ul>` of comments becomes `issue-panel/comment-block`:
+the `#comments-<hex(id)>` morph target, a dense hairline log oldest-first, a keyword pill
+for an all-caps `PREFIX:`, and an add box behind a `＋ comment` button posting to a new
+`POST /issue/comment` (`client/add-comment!` → `bd comments add --json -- <id> <text>`).
+`issue/parse-comments` now sorts by `[created-at id]`. The `<dl>`'s `Comments <n>` row is
+removed; the section heading carries the count. New: `editors/comment-*` names, §14 of
+ui-conventions.md.
+
+**Why.** Comments are where a human hands an agent an instruction it can tell apart from
+text an agent wrote — the attribution is the feature — and until now they were readable
+only as an afterthought at the bottom of the page and writable only from a terminal. The
+prefix pill exists because the *user's* convention (`QUESTION:` = answer before writing
+code, `GUIDANCE:` = a constraint) is invisible in a wall of monospace, and the whole point
+of the convention is being able to spot which is which at a glance.
+
+The count row went because `bd show --long` does not report `comment_count` at all
+(measured: three comments in, the key absent), so the row was a number that was usually
+missing and, when present, could disagree with the list directly beneath it.
+
+The block lives in `web/issue-panel`, not `web/editors` beside `label-block`. Comments are
+a section of the RECORD whose list is the bulk of it and whose box is the only editor
+part, and the timestamps are formatted in the panel. `web/editors` still owns every signal
+name, the route and the element ids — the naming rule (ui-conventions §2) is unchanged.
+
+**Cost.** A second namespace now renders a morph target that `web/writes` patches, so
+`writes` requires `issue-panel` directly. The `[created-at id]` tiebreak is a bet that bd
+keeps issuing UUIDv7 comment ids; if it ever switches to a random v4, comments written
+inside the same second will order arbitrarily and nothing will fail loudly — the
+`comments-in-the-same-second-are-ordered-by-their-uuidv7-id` test pins the assumption but
+tests the parser, not bd. Rejected: sorting in the renderer (two source shapes, so two
+places to forget) and putting the block in `web/editors` (would have dragged `java-time`
+into a namespace that deliberately has no dependencies beyond rendering).
+
+The keyword parse is heuristic and always will be. `NOT DONE: …` gets no pill (one word
+only) and `HTTP: the header` gets one. Both were accepted over a closed keyword list,
+which would silently ignore the third word the user invents — indistinguishable from a
+bug, in a store where the comment cannot be edited to work around it.

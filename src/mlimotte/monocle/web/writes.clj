@@ -28,6 +28,7 @@
             [mlimotte.monocle.beads.issue :as issue]
             [mlimotte.monocle.web.datastar :as datastar]
             [mlimotte.monocle.web.editors :as editors]
+            [mlimotte.monocle.web.issue-panel :as panel]
             [mlimotte.monocle.web.views :as views]))
 
 ;; ---------------------------------------------------------------------------
@@ -637,3 +638,67 @@
                            {(editors/label-add-signal id)  ""
                             (editors/label-open-signal id) false})}
                (block (current) (or (:message res) "The label change failed.")))))))))))
+
+;; ---------------------------------------------------------------------------
+;; POST /issue/comment — append ONE comment
+;; ---------------------------------------------------------------------------
+
+(defn comment-add
+  "POST /issue/comment — append the drafted comment to the issue's log.
+
+   Structurally the label ADD with two things taken away and one added.
+
+   Taken away: there is **no baseline and no conflict check**, and here that is
+   not an exemption but an impossibility — a comment replaces no stored value,
+   so there is nothing for a CAS to compare. And there is no matching remove:
+   bd's comment vocabulary is `add` alone.
+
+   Added: the re-read is doing real work rather than merely being honest. The
+   label block re-reads so the user is never shown a label the tracker no
+   longer holds; the comment log re-reads because it is the one surface where a
+   SECOND author's writes belong, and they arrive on this response or not until
+   the next panel open.
+
+   Only a successful add clears the draft: every refusal patches the block with
+   the message and leaves the text in the box, which is SC-004 applied to the
+   longest thing a user types on this page."
+  [ctx req]
+  (let [qp      (:query-params req)
+        id      (let [v (get qp "id")] (when-not (string/blank? v) v))
+        {:keys [ws unknown-ws]} (views/resolve-request ctx req)
+        signals (datastar/read-signals req)
+        bd      (:beads/client ctx)
+        tgt     {:id id :ws (:path ws)}
+        text    (some-> (get signals (editors/comment-draft-signal id)) str)
+        block   (fn [comments message]
+                  {:element (panel/comment-block
+                             tgt comments
+                             {:editable? (boolean (:reachable? ws)) :message message})})
+        current (fn [] (let [r (client/show-issue bd (:path ws) id)]
+                         (when (:ok? r) (:comments (issue/parse-show (:out r))))))]
+    (datastar/sse-response
+     req
+     (fn [gen]
+       (datastar/patch!
+        gen
+        (->patch
+         (cond
+           unknown-ws (block nil (str "Unknown workspace: " unknown-ws))
+
+           (not (:reachable? ws))
+           (block nil (str "Workspace unreachable: " (:path ws) " — nothing was written."))
+
+           :else
+           (let [res (client/add-comment! bd (:path ws) id text)]
+             (if (= :written (:outcome res))
+               ;; from the tracker's CURRENT log, never from what we just sent:
+               ;; that is what puts someone else's comment on screen too
+               (assoc (block (current) nil)
+                      ;; the draft is spent. Set to ""/false rather than
+                      ;; REMOVED: the editor's `data-show` reads these, and a
+                      ;; removed signal does not re-trigger the expression that
+                      ;; depends on it — the box would stay open, holding the
+                      ;; comment that was just filed.
+                      :signals {(editors/comment-draft-signal id) ""
+                                (editors/comment-open-signal id)  false})
+               (block (current) (or (:message res) "The comment was not added.")))))))))))

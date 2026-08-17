@@ -98,6 +98,93 @@
     (is (not (string/includes? html "rel-kind"))
         "an all-blank column is a column of noise")))
 
+;; ── comments ────────────────────────────────────────────────────────────────
+
+(def ^:private a-comment
+  {:id "01a0-1" :author "mlimotte" :text "plain remark"
+   :created-at (java.time.Instant/parse "2026-08-17T13:13:03Z")})
+
+(deftest an-all-caps-first-word-with-a-colon-is-a-prefix
+  (is (= ["QUESTION" "answer first?"] (panel/comment-prefix "QUESTION: answer first?")))
+  (is (= ["GUIDANCE" "just follow it"] (panel/comment-prefix "GUIDANCE: just follow it")))
+  (is (= ["FOLLOW-UP" "later"] (panel/comment-prefix "FOLLOW-UP: later"))
+      "hyphens and digits are allowed after the first letter")
+  (is (= ["NOTE" "line one\nline two"] (panel/comment-prefix "NOTE:\nline one\nline two"))
+      "a newline is whitespace, and the body keeps its own line structure")
+  (is (= ["NOTE" ""] (panel/comment-prefix "NOTE:")) "a bare keyword is still one"))
+
+(deftest anything-else-is-just-text
+  (testing "the word has to be shouted"
+    (is (nil? (panel/comment-prefix "Question: answer first?")))
+    (is (nil? (panel/comment-prefix "question: answer first?"))))
+  (testing "and the colon has to end the word"
+    ;; without this a pill would swallow the start of a sentence
+    (is (nil? (panel/comment-prefix "URL:https://example.com")))
+    (is (nil? (panel/comment-prefix "TODO:see#4"))))
+  (testing "a shouted clause is prose, not a tag"
+    (is (nil? (panel/comment-prefix "THIS IS NOT A TAG: it is a sentence")))
+    (is (nil? (panel/comment-prefix "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA: too long"))))
+  (testing "nothing at all"
+    (is (nil? (panel/comment-prefix nil)))
+    (is (nil? (panel/comment-prefix "")))))
+
+(deftest a-prefix-renders-as-a-pill-and-leaves-the-body-once
+  (let [html (panel-html :comments [(assoc a-comment :text "GUIDANCE: no new deps")])]
+    (is (string/includes? html "<span class=\"comment-tag\">GUIDANCE</span>"))
+    (is (string/includes? html "no new deps"))
+    (is (not (string/includes? html "GUIDANCE: no new deps"))
+        "the keyword is shown once, as the pill — not again at the head of the body")))
+
+(deftest a-comment-with-no-prefix-keeps-all-of-its-text
+  (let [html (panel-html :comments [a-comment])]
+    (is (not (string/includes? html "comment-tag")))
+    (is (string/includes? html "plain remark"))))
+
+(deftest the-log-is-a-dense-list-in-the-order-it-was-given
+  (let [html (panel-html :comments [(assoc a-comment :id "1" :text "oldest")
+                                    (assoc a-comment :id "2" :text "newest")])]
+    (is (string/includes? html "comment-list"))
+    (is (string/includes? html "<span class=\"comment-count\">2</span>"))
+    (is (< (string/index-of html "oldest") (string/index-of html "newest"))
+        "chronological, and this renderer does not reorder what the parser sorted")
+    (is (string/includes? html "mlimotte") "attribution is what makes a comment usable")
+    (is (string/includes? html "2026-08-17") "and so is when")))
+
+(deftest an-issue-with-no-comments-is-still-commentable
+  (let [html (panel-html :comments [])]
+    (is (string/includes? html "panel-comments") "the section is there")
+    (is (string/includes? html "comment-add") "and so is the way to add one")
+    (is (not (string/includes? html "comment-list")) "with no empty list artifact")
+    (is (not (string/includes? html "comment-count")))))
+
+(deftest a-read-only-panel-offers-no-way-to-comment
+  (let [html (panel-html :editable? false :comments [a-comment])]
+    (is (string/includes? html "plain remark") "the log still reads")
+    (is (not (string/includes? html "comment-add")))
+    (is (not (string/includes? html "comment-editor"))))
+  (is (not (string/includes? (panel-html :editable? false :comments []) "panel-comments"))
+      "and with nothing to show it is a heading over nothing"))
+
+(deftest the-add-box-hints-at-the-prefix-convention
+  (let [html (panel-html :comments [])]
+    (is (string/includes? html "comment-hint"))
+    (is (string/includes? html "QUESTION:"))
+    (is (string/includes? html "GUIDANCE:"))))
+
+(deftest enter-is-data-in-the-comment-box-not-a-commit
+  ;; a comment is prose; committing on Enter would truncate every multi-line one
+  (let [html (panel-html :comments [])]
+    (is (string/includes? html "evt.metaKey||evt.ctrlKey")
+        "the keyboard commit is the modified chord")
+    (is (string/includes? html "Add comment") "and the plain path is a button")))
+
+(deftest hiding-comments-takes-the-whole-section
+  (let [html (panel-html :hidden #{:comments} :comments [a-comment])]
+    (is (not (string/includes? html "panel-comments")))
+    (is (not (string/includes? html "plain remark")))
+    (is (not (string/includes? html "comment-add")))
+    (is (string/includes? html "Dependencies") "its neighbours are untouched")))
+
 ;; ── the copy control ────────────────────────────────────────────────────────
 
 (deftest the-header-copy-control-is-offered-only-when-a-caller-supplies-one

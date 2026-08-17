@@ -72,6 +72,8 @@
          ["/issue/label" {:conflicting true
                           :get  {:handler (fn [req] (#'writes/label-editor ctx req))}
                           :post {:handler (fn [req] (#'writes/label-op ctx req))}}]
+         ["/issue/comment" {:conflicting true
+                            :post {:handler (fn [req] (#'writes/comment-add ctx req))}}]
          ["/issue/create" {:conflicting true
                            :post {:handler (fn [req] (#'writes/create-issue ctx req))}}]
          ["/issue/close" {:conflicting true

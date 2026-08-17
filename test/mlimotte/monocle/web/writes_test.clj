@@ -723,3 +723,65 @@
     (let [ev (label! (itest-ctx dir) dir {"id" id "op" "remove" "label" "gone-already"} {})]
       (is (not (string/includes? ev ">gone-already<"))
           "the block reflects the tracker, whatever the write reported"))))
+
+;; --- POST /issue/comment: appending to the log ------------------------------
+
+(defn- comment!
+  [c ws qp signals]
+  (let [orig datastar/sse-response]
+    (with-redefs [datastar/sse-response (fn [req f] (orig d*-test/->sse-response req f))]
+      (->> (-> (writes/comment-add c (post-req ws qp signals)) :body deref)
+           (string/join "\n")))))
+
+(deftest a-comment-against-an-unreachable-workspace-is-refused-by-name
+  (let [ev (comment! (ctx) "/nonexistent/nope" {"id" "mono-1"}
+                     {(editors/comment-draft-signal "mono-1") "hello"})]
+    (is (string/includes? ev "Unknown workspace"))
+    (is (not (string/includes? ev "datastar-patch-signals"))
+        "nothing was written, so the draft is not cleared")))
+
+(deftest ^:integration a-comment-lands-in-the-log-and-clears-the-draft
+  (let [dir (scratch-ws!)
+        id  (seed! dir "comment ui probe")
+        ev  (comment! (itest-ctx dir) dir {"id" id}
+                      {(editors/comment-draft-signal id) "GUIDANCE: no new deps"})]
+    (is (= ["GUIDANCE: no new deps"]
+           (mapv :text (:comments (stored dir id))))
+        "the prefix is stored verbatim — the pill is display only")
+    (is (string/includes? ev (editors/comments-element-id id)))
+    (is (string/includes? ev "comment-tag") "and it reads back as a pill")
+    (testing "the draft is spent — set to \"\"/false, not removed, because
+              data-show does not re-trigger on a removed signal"
+      (is (string/includes? ev (str "\"" (editors/comment-draft-signal id) "\":\"\"")))
+      (is (string/includes? ev (str "\"" (editors/comment-open-signal id) "\":false"))))))
+
+(deftest ^:integration comments-read-back-oldest-first
+  (let [dir (scratch-ws!)
+        id  (seed! dir "comment order probe")]
+    (doseq [t ["first" "second" "third"]]
+      (comment! (itest-ctx dir) dir {"id" id}
+                {(editors/comment-draft-signal id) t}))
+    (is (= ["first" "second" "third"] (mapv :text (:comments (stored dir id))))
+        "three writes inside one second still come back in the order they were made")))
+
+(deftest ^:integration a-blank-comment-is-refused-and-the-box-stays-open
+  (let [dir (scratch-ws!)
+        id  (seed! dir "blank comment probe")]
+    (doseq [v ["" "   "]]
+      (let [ev (comment! (itest-ctx dir) dir {"id" id}
+                         {(editors/comment-draft-signal id) v})]
+        (is (string/includes? ev "cannot be blank"))
+        (is (not (string/includes? ev "datastar-patch-signals"))
+            "a refusal never clears what the user typed")))
+    (is (nil? (:comments (stored dir id))))))
+
+(deftest ^:integration another-authors-comment-arrives-on-the-next-add
+  ;; The re-read is not merely honest here: a comment log is the one surface
+  ;; where a second author's writes belong, and this response is when they land.
+  (let [dir (scratch-ws!)
+        id  (seed! dir "concurrent comment probe")]
+    (client/add-comment! c dir id "written by someone else")
+    (let [ev (comment! (itest-ctx dir) dir {"id" id}
+                       {(editors/comment-draft-signal id) "written here"})]
+      (is (string/includes? ev "written by someone else"))
+      (is (string/includes? ev "written here")))))

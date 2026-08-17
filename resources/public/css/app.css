@@ -1014,8 +1014,112 @@ button.tree-toggle:focus-visible {
   font-size: var(--mc-font-size-sm);
 }
 
-.panel-comments ul {
-  padding-left: var(--mc-gap-md);
+/* ── comments: an append-only log ─────────────────────────────────────────── */
+/* Read as a conversation, oldest first, so the chrome is one small line per
+   entry — the keyword, who wrote it, when — and a hairline between entries.
+   No bullets: the rule already separates them and a marker would be chrome
+   twice. Same argument as the relation table above, which is why it borrows
+   that rule's color. */
+.panel-comments {
+  margin-top: var(--mc-gap-md);
+}
+
+.panel-comments h4 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--mc-gap-xs);
+  margin-bottom: var(--mc-gap-xs);
+}
+
+.comment-count {
+  color: var(--mc-comment-count-fg);
+  font-size: var(--mc-comment-count-size);
+}
+
+.comment-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: var(--mc-hairline) solid var(--mc-comment-line);
+}
+
+.panel-comment {
+  padding: var(--mc-comment-pad-y) 0;
+  border-bottom: var(--mc-hairline) solid var(--mc-comment-line);
+}
+
+.comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--mc-comment-meta-gap);
+  font-size: var(--mc-font-size-xs);
+  line-height: var(--mc-line-height-tight);
+  color: var(--mc-comment-meta-fg);
+}
+
+.comment-author {
+  color: var(--mc-fg);
+}
+
+.comment-tag {
+  background: var(--mc-comment-tag-bg);
+  color: var(--mc-comment-tag-fg);
+  border-radius: var(--mc-pill-radius);
+  padding: var(--mc-pill-pad-y) var(--mc-comment-tag-pad-x);
+  font-weight: var(--mc-comment-tag-weight);
+}
+
+/* Flat, unlike the long-form <pre>s above it. Pico gives every <pre> a surface
+   and padding, which reads as one box per entry — full width even for a
+   five-word remark — and buries the hairline that is supposed to be doing the
+   separating. A long-form field is ONE block that wants to look like a block;
+   a log is many, and the boxes are what stop it scanning as a conversation. */
+.comment-text {
+  margin: var(--mc-comment-text-gap) 0 0;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+}
+
+/* The add affordance, below the log because the log is chronological. */
+.comment-add {
+  width: auto;
+  margin: var(--mc-gap-xs) 0 0;
+  padding: 0 var(--mc-gap-xs);
+  border: 0;
+  background: transparent;
+  color: var(--mc-comment-add-fg);
+  font-size: var(--mc-font-size-xs);
+  line-height: var(--mc-line-height-tight);
+  cursor: pointer;
+}
+
+.comment-editor {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--mc-gap-xs);
+  margin-top: var(--mc-gap-xs);
+}
+
+.comment-editor .field-textarea {
+  align-self: stretch;
+  min-height: var(--mc-comment-draft-min-h);
+}
+
+.comment-hint {
+  margin: 0;
+  color: var(--mc-comment-hint-fg);
+  font-size: var(--mc-comment-hint-size);
+  line-height: var(--mc-line-height-tight);
+}
+
+/* These two carry words rather than the ✓/✕ glyphs the field editors use, so
+   they need the ordinary control padding back. */
+.comment-editor .field-actions button {
+  padding: var(--mc-control-pad-y) var(--mc-control-pad-x);
+  font-size: var(--mc-font-size-sm);
 }
 
 /* ── relation table: Dependencies / Dependents / Parent ───────────────────── */

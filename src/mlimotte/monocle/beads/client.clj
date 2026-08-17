@@ -370,6 +370,37 @@
                 (seq labels) (conj "--labels" (string/join "," labels))
                 :always      (conj "--json")))))))
 
+(defn add-comment!
+  "Append ONE comment — `bd comments add --json -- <id> <text>`.
+
+   **Comments are append-only**: bd offers `comments add` and nothing else — no
+   edit, no delete (verified 2026-08-17 against bd 1.0.3, `bd comments --help`
+   lists `add` as its only subcommand). So there is no remove path to build and
+   no baseline to compare against; a comment is added or it is not.
+
+   The text is POSITIONAL, not a flag value, which is why `--` is not optional
+   here the way it is elsewhere: a comment legitimately starts with `--`, and
+   without the terminator cobra would parse it as a flag. Verified 2026-08-17 —
+   `add -- <id> \"--title=pwned: leading dashes\"` stores that string verbatim.
+
+   A blank is refused before forking; bd would refuse it too
+   (`comment text cannot be empty`), and its own message is the fallback rather
+   than the first line of defence. So is an over-long one: comment text is
+   prose in the same kind of TEXT column the long-form fields use, so it gets
+   the same `too-long` courtesy rather than bd's `Error 1105` with all 65 KB of
+   the comment quoted back into the page (research M2).
+
+   Returns a `classify` map whose `:out` is the new comment, NOT an issue —
+   the caller re-reads with `show-issue` to render, exactly as FR-003 requires
+   for a field write."
+  [client dir id text]
+  (cond
+    (not (valid-id? id))   (classify (malformed-id id))
+    (string/blank? text)   {:outcome :invalid :message "A comment cannot be blank."}
+    :else (or (too-long client text)
+              (classify (run client dir ["comments" "add" "--json" "--"
+                                         (str id) (str text)])))))
+
 (defn- label-op!
   [client dir id flag label]
   (cond
