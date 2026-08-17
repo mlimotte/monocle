@@ -763,3 +763,70 @@ remark, and it buries the hairline that is meant to be separating them. The log 
 it: no bullet, no box, one small chrome line (pill, author, time) and the text under it,
 with the relation table's hairline between entries. Same argument as §9's relation
 tables, one level down.
+
+## 15. A filter the tracker computes, recomputed here
+
+Added 2026-08-17 (the `ready` filter). §11 covers a filter whose value is a set. This
+covers one whose value is a **derived fact about the whole dataset** — `bd ready`, which
+is not a field on an issue but a join against every blocker's status.
+
+### Derive it here, from the read the page already makes
+
+The tempting move is to shell out to the tracker's own command and merge the answer in.
+Don't, when the data is already in hand: `bd list --all --json` carries the dependency
+EDGE records, so the whole graph arrives in the one read the tree already requires
+(FR-024a). A second fork per render buys nothing and adds a failure mode where half the
+page is fresh and half is not — the same trade `docs/decisions.md` records as HELD for
+the closed-status split.
+
+The condition for this is narrow and worth stating: **the derived filter must be a pure
+function of the full set.** If it needed anything the list read does not carry, delegating
+would be right.
+
+### The tracker's output is the specification, not its documentation
+
+`bd ready` documents itself as "open issues with no active blockers" and warns in the same
+sentence that `bd list --ready` is NOT equivalent. Every word in that phrase turned out to
+need measuring: `parent-child` edges do not block, a blocker stops blocking only when
+CLOSED (`in_progress` still blocks), ephemeral wisps are excluded, and `deferred` needs no
+rule because it is a status. Four of those five are invisible in the docs.
+
+So the test that matters is not a fixture of expected ids — it is **an `^:integration`
+test that runs the tracker's own command beside ours and compares the sets**
+(`ready-pred-agrees-with-bd-ready`). A frozen fixture pins today's answer; the live oracle
+catches the tracker changing its mind, which is the actual risk when reimplementing
+somebody else's predicate.
+
+### A filter that subsumes another must disable it, not silently outrank it
+
+`ready` is open-only, so a status selection under it can only subtract from a set that is
+already narrower. Three things follow, and all three are the same rule from different
+sides:
+
+- **The predicate replaces rather than composes.** `filter-pred` swaps the status
+  predicate out; it does not AND them.
+- **The control says so.** The status boxes render `disabled` and dimmed while `ready` is
+  on. A live checkbox whose click does nothing is the worst of the three options; hiding
+  the row is the second worst, because the set the user returns to becomes a surprise.
+  Dimming keeps it readable. This is FR-007's "no affordance that cannot work" applied to
+  a filter rather than to a write.
+- **The active-filter line drops what it disregarded.** Listing `status=all` beside a view
+  that ignored it is the same lie §13 forbids for the id jump, and it gets the same
+  treatment: the line names what IS applied and says the rest is off.
+
+What it does NOT subsume is everything else. `bd ready` itself takes `--assignee`,
+`--label`, `--priority` and `--type`, so those keep composing — the surface mirrors the
+tracker's own flag set rather than inventing a broader override.
+
+### A flag needs a spelling, and an empty result is an answer
+
+Like §11's empty set, a boolean param needs one canonical form: any non-blank value means
+on, `view-params` rewrites it to `1` at the edge, and what leaves in the address is always
+`ready=1`. `filter-params` carries `:flag? true` so the active-filter line prints the label
+alone rather than `ready work1`.
+
+**And "nothing is ready" is a real, common answer, not a filter mistake.** The generic
+"filters are hiding every issue — clear filters" reads as an error to undo; a workspace
+where every open issue is in progress or blocked deserves a sentence that says that. The
+generic message returns as soon as another filter is also active, because then it is once
+again true that a filter might be the problem.

@@ -5,6 +5,7 @@
   (:require [clojure.set :as set]
             [clojure.string :as string]
             [clojure.test :refer [deftest is testing]]
+            [mlimotte.monocle.beads.client :as client]
             [mlimotte.monocle.beads.issue :as issue]
             [mlimotte.monocle.beads.query :as query]
             [mlimotte.monocle.beads.tree :as tree]
@@ -124,3 +125,125 @@
     (is (every? (fn [[a b]] (or (nil? a) (nil? b) (not (neg? (compare a b)))))
                 (partition 2 1 ats))
         "roots ordered by the value each row actually displays (FR-021a)")))
+
+;; ── ready work: bd ready's predicate, in-process ────────────────────────────
+
+(def ^:private ready-fixture
+  "One of every case bd's `ready` distinguishes (all measured 2026-08-17)."
+  [{:id "plain"     :status "open"}
+   {:id "blocked"   :status "open" :blocked-by #{"open-blocker"}}
+   {:id "unblocked" :status "open" :blocked-by #{"done-blocker"}}
+   {:id "waiting"   :status "open" :blocked-by #{"busy-blocker"}}
+   {:id "child"     :status "open"}                    ; parent-child is not a blocker,
+   {:id "epic"      :status "open"}                    ; so neither of these is held up
+   {:id "dangling"  :status "open" :blocked-by #{"deleted-long-ago"}}
+   {:id "wisp"      :status "open" :ephemeral true}
+   {:id "busy-blocker" :status "in_progress"}
+   {:id "deferred"  :status "deferred"}
+   {:id "done-blocker" :status "closed"}
+   {:id "open-blocker"  :status "open"}])
+
+(defn- ready-ids [issues]
+  (into #{} (comp (filter (query/ready-pred issues)) (map :id)) issues))
+
+(deftest ready-is-open-unblocked-and-not-a-wisp
+  (let [r (ready-ids ready-fixture)]
+    (testing "open with nothing holding it up"
+      (is (contains? r "plain"))
+      (is (contains? r "child"))
+      (is (contains? r "epic"))
+      (is (contains? r "open-blocker") "being a blocker does not block you"))
+    (testing "a blocker stops blocking only when it is CLOSED"
+      (is (contains? r "unblocked") "closed blocker")
+      (is (not (contains? r "blocked")) "open blocker")
+      (is (not (contains? r "waiting")) "in_progress blocker still blocks"))
+    (testing "a blocker id that resolves to nothing cannot be shown to block"
+      (is (contains? r "dangling")))
+    (testing "everything that is not open is out"
+      (is (not (contains? r "busy-blocker")))
+      (is (not (contains? r "deferred")))
+      (is (not (contains? r "done-blocker"))))
+    (testing "and a wisp is out — bd needs --include-ephemeral for those"
+      (is (not (contains? r "wisp"))))))
+
+(deftest ready-replaces-the-status-filter-and-composes-with-the-rest
+  (let [issues [{:id "a" :status "open"  :type "bug"  :priority 1 :assignee "me"}
+                {:id "b" :status "open"  :type "task" :priority 1 :assignee "me"}
+                {:id "c" :status "closed" :type "bug" :priority 1 :assignee "me"}]
+        ids    (fn [params]
+                 (into #{} (comp (filter (query/filter-pred params issues)) (map :id))
+                       issues))]
+    (testing "a status selection is DISREGARDED under ready — bd ready is open-only"
+      (is (= #{"a" "b"} (ids {:ready "1" :status "all"})))
+      (is (= #{"a" "b"} (ids {:ready "1" :status "closed"}))
+          "even one that would otherwise select nothing open"))
+    (testing "the filters bd ready itself accepts still narrow"
+      (is (= #{"a"} (ids {:ready "1" :type "bug"})))
+      (is (= #{"a" "b"} (ids {:ready "1" :priority "1"})))
+      (is (= #{} (ids {:ready "1" :assignee "someone-else"}))))
+    (testing "without it the status filter is back in charge"
+      (is (= #{"a" "b" "c"} (ids {:status "all"}))))))
+
+(deftest the-1-arity-filter-pred-is-the-no-ready-form
+  ;; query/filter-pred's other caller has no issue set to give it
+  (is (= 2 (count (filter (query/filter-pred {:status "all"})
+                          [{:id "a" :status "open"} {:id "b" :status "closed"}])))))
+
+(deftest ready-runs-over-the-real-snapshot
+  ;; 872 real issues with 621 dependency arrays: proves the parse and the join
+  ;; hold up on shapes no synthetic fixture would think to build
+  (let [issues (issue/parse-list @fx/thread-issues)
+        r      (ready-ids issues)
+        by-id  (into {} (map (juxt :id identity)) issues)]
+    (is (seq r) "the snapshot has ready work in it")
+    (doseq [id r]
+      (is (= "open" (:status (by-id id))))
+      (is (every? #(= "closed" (:status (by-id %) "closed"))
+                  (:blocked-by (by-id id)))
+          (str id " is ready, so every blocker it names is closed or gone")))))
+
+;; ── the oracle: bd's own answer ─────────────────────────────────────────────
+
+(defn- ready-scratch!
+  "A workspace holding one of every shape `bd ready` distinguishes. Issues
+   accumulate across runs, which is harmless: the assertion compares two views
+   of WHATEVER the workspace holds rather than a hardcoded set."
+  []
+  (let [c   {:bd-bin "bd" :timeout-ms 20000}
+        dir (str (System/getProperty "java.io.tmpdir") "/beads-itest-ready")
+        mk  (fn [& args]
+              (:id (issue/parse-write
+                    (:out (client/run c dir (into ["create" "--json"] args))))))]
+    (when-not (.isDirectory (java.io.File. dir ".beads"))
+      (.mkdirs (java.io.File. dir))
+      (assert (:ok? (client/run c dir ["init"] :json? false))))
+    (let [blocker (mk "--title" "an open blocker")
+          done    (mk "--title" "a blocker that gets closed")
+          busy    (mk "--title" "a blocker in progress")
+          epic    (mk "--title" "an epic" "--type" "epic")]
+      (mk "--title" "plain open work")
+      (mk "--title" "a wisp" "--ephemeral")
+      (doseq [[child parent] [[(mk "--title" "blocked by an open one") blocker]
+                              [(mk "--title" "blocked by a closed one") done]
+                              [(mk "--title" "blocked by a busy one") busy]]]
+        (client/run c dir ["dep" "add" child parent] :json? false))
+      (client/run c dir ["dep" "add" (mk "--title" "a child of the epic") epic] :json? false)
+      (client/run c dir ["close" "--reason" "done" "--" done] :json? false)
+      (client/run c dir ["update" busy "--status" "in_progress" "--json"]))
+    [c dir]))
+
+(deftest ^:integration ready-pred-agrees-with-bd-ready
+  ;; bd documents `ready` as "open issues with no active blockers" and warns in
+  ;; the same breath that `bd list --ready` is NOT equivalent — so the only
+  ;; trustworthy specification is bd's own output. This is the drift detector:
+  ;; if bd changes what counts as ready, this fails instead of the grid quietly
+  ;; showing the wrong work.
+  (let [[c scratch] (ready-scratch!)]
+    (doseq [dir [scratch (System/getProperty "user.dir")]]
+      (let [listed (issue/parse-list (:out (client/run c dir ["list" "--all" "--json" "-n" "0"])))
+            theirs (set (map :id (:out (client/run c dir ["ready" "--json" "-n" "0"]))))
+            mine   (ready-ids listed)]
+        (is (seq listed) (str dir " has issues to compare"))
+        (is (= theirs mine)
+            (str dir " — only bd: " (sort (set/difference theirs mine))
+                 " / only ours: " (sort (set/difference mine theirs))))))))

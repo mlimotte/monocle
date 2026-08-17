@@ -39,6 +39,24 @@
                      dependency_type (assoc :relation dependency_type)))))
          rels)))
 
+(defn parse-blockers
+  "Dependency records → the SET of ids this issue is blocked by, nil when it is
+   blocked by nothing. Only `blocks` edges count: `parent-child` rides in the
+   same array and does NOT block, which is measurable — bd reports an open
+   child of an open epic as ready (verified 2026-08-17 against bd 1.0.3).
+
+   **Both wire shapes, because they disagree on every key** (research M6):
+   `bd list` gives EDGE records (`depends_on_id` + `type`) and `bd show --long`
+   gives full records (`id` + `dependency_type`). The blocker's id is
+   `depends_on_id` in one and `id` in the other."
+  [deps]
+  (not-empty
+   (into #{}
+         (keep (fn [{:keys [id depends_on_id type dependency_type]}]
+                 (when (= "blocks" (or type dependency_type))
+                   (or depends_on_id id))))
+         deps)))
+
 (defn parse-comments
   "`bd comments <id> --json` output → [{:id :author :text :created-at}], oldest
    FIRST. Shape VERIFIED 2026-08-13 against bd 1.0.3 by creating a comment in a
@@ -89,6 +107,10 @@
    :notes               [:notes identity]
    :estimated_minutes   [:estimated-minutes identity]
    :created_by          [:created-by identity]
+   ;; a wisp — a short-lived issue subject to TTL compaction. bd's own `ready`
+   ;; excludes them (`--include-ephemeral` opts back in), so the readiness
+   ;; predicate needs to see the flag; the key is absent on an ordinary issue.
+   :ephemeral           [:ephemeral identity]
    :comment_count       [:comment-count identity]
    :dependency_count    [:dependency-count identity]
    :dependent_count     [:dependent-count identity]
@@ -100,13 +122,23 @@
 
 (defn parse-issue
   "One bd JSON issue object (keyword keys) → an issue map. Only keys bd
-   reported appear in the result."
+   reported appear in the result.
+
+   `:blocked-by` is the one DERIVED key and so is not in `field-specs`, which
+   is a table of what bd reports. It reads the same `dependencies` array
+   `:dependencies` does but answers a different question — which ids hold this
+   one up — and the two cannot share a spec because that table maps each bd key
+   to exactly one of ours."
   [m]
-  (reduce-kv (fn [acc bd-k [k f]]
-               (if-some [v (get m bd-k)]
-                 (if-some [pv (f v)] (assoc acc k pv) acc)
-                 acc))
-             {} field-specs))
+  (cond-> (reduce-kv (fn [acc bd-k [k f]]
+                       (if-some [v (get m bd-k)]
+                         (if-some [pv (f v)] (assoc acc k pv) acc)
+                         acc))
+                     {} field-specs)
+    (:dependencies m) (as-> issue
+                            (if-some [b (parse-blockers (:dependencies m))]
+                              (assoc issue :blocked-by b)
+                              issue))))
 
 (defn parse-list
   "`bd list --json` output (a flat array) → vector of issue maps."

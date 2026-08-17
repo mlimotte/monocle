@@ -228,6 +228,16 @@
   --mc-status-check-gap: 0.9rem;
   --mc-status-box-size: 0.85rem;
   --mc-status-row-pad-t: 0.35rem;
+  /* `ready` leads the status row but is not one of its values — it subsumes
+     them (query/ready-pred). It reads as a mode: ordinary text colour and a
+     heavier label against the row's muted grey, with a divider after it. */
+  --mc-ready-check-fg: var(--mc-fg);
+  --mc-ready-check-weight: 600;
+  --mc-status-row-sep-fg: var(--mc-line);
+  --mc-status-row-sep-gap: 0.15rem;
+  /* the status boxes while `ready` owns the status dimension. Dim, not hidden:
+     the set the user comes back to must stay readable. */
+  --mc-status-off-dim: 0.45;
 
   /* tree collapse toggle, left of the id (parents only — no reserved slot) */
   --mc-tree-toggle-w: 1rem;

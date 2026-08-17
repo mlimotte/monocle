@@ -107,6 +107,42 @@
     (= "all" status)       (constantly true)
     :else                  (comp boolean (set (string/split status #",")) :status)))
 
+(defn ready-pred
+  "`bd ready`'s predicate, computed in-process over the FULL issue set.
+
+   An issue is ready when it is **open**, is **not ephemeral**, and has **no
+   `blocks` edge to an issue that is not closed**. Everything in that sentence
+   was measured against bd 1.0.3 on 2026-08-17, because bd documents `ready`
+   only as \"open issues with no active blockers\" and warns in the same breath
+   that `bd list --ready` is NOT equivalent:
+
+   - `parent-child` edges do not block — an open child of an open epic is
+     ready, and so is the epic.
+   - a blocker stops blocking only when it is CLOSED. An `in_progress` blocker
+     still blocks.
+   - `deferred` needs no rule of its own: `--defer` sets the STATUS, and bd
+     flips it back to open once the date passes (a past `defer_until` on an
+     open issue is ready). The status field is authoritative.
+   - a blocker id that resolves to nothing does not block. Nothing can be
+     proven about it, and refusing to show work over a dangling edge hides it
+     with no way for the user to see why.
+
+   Checked against `bd ready` itself on four workspaces (1117 issues, 33 ready
+   between them): identical sets. The FILTERING is what is mimicked, not the
+   CLI's presentation — `bd ready` also defaults to `-n 10` and a priority
+   sort, where the grid keeps the user's own sort and its own paging.
+
+   Takes the whole set because readiness is not a property of one issue: it is
+   a join against every blocker's status, which is exactly why this cannot be a
+   `filter-pred` clause and why the tracker's own answer needs the full read
+   the grid already makes (FR-024a)."
+  [issues]
+  (let [unresolved (into #{} (comp (remove #(= "closed" (:status %))) (map :id)) issues)]
+    (fn [issue]
+      (and (= "open" (:status issue))
+           (not (:ephemeral issue))
+           (not-any? unresolved (:blocked-by issue))))))
+
 (defn filter-pred
   "Combined predicate for the view params. Evaluated in-process over the tree
    (FR-024a), but bd's flag semantics are AUTHORITATIVE for what each filter
@@ -116,19 +152,29 @@
 
    :q additionally matches the issue ID (substring, case-insensitive) —
    Monocle's own extension beyond `--title-contains` (FR-003 sanctions the
-   divergence); every bd --title-contains match is still a :q match."
-  [{:keys [q status type priority assignee label]}]
-  (let [preds (cond-> [(status-pred status)]
-                type     (conj #(= type (:type %)))
-                priority (conj (let [p (parse-long (str priority))]
-                                 #(= p (:priority %))))
-                assignee (conj #(= assignee (:assignee %)))
-                label    (conj (let [wanted (string/split label #",")]
-                                 (fn [i] (every? (set (:labels i)) wanted))))
-                q        (conj (let [ql   (string/lower-case q)
-                                     hit? #(string/includes? (string/lower-case (str %)) ql)]
-                                 (fn [i] (or (hit? (:title i)) (hit? (:id i)))))))]
-    (apply every-pred preds)))
+   divergence); every bd --title-contains match is still a :q match.
+
+   **`:ready` REPLACES the status filter rather than joining it**, and that is
+   bd's own shape: `bd ready` is open-only and takes no `--status`, while it
+   does take `--assignee`, `--label`, `--priority` and `--type` — which is
+   exactly the set that still composes here. Adding the two would let a status
+   selection silently subtract from a set that is already open-only, so the
+   surface disables the status row instead (views/status-checks).
+
+   The 1-arity is the no-ready form; `:ready` needs the full issue set."
+  ([params] (filter-pred params nil))
+  ([{:keys [q ready status type priority assignee label]} all-issues]
+   (let [preds (cond-> [(if ready (ready-pred all-issues) (status-pred status))]
+                 type     (conj #(= type (:type %)))
+                 priority (conj (let [p (parse-long (str priority))]
+                                  #(= p (:priority %))))
+                 assignee (conj #(= assignee (:assignee %)))
+                 label    (conj (let [wanted (string/split label #",")]
+                                  (fn [i] (every? (set (:labels i)) wanted))))
+                 q        (conj (let [ql   (string/lower-case q)
+                                      hit? #(string/includes? (string/lower-case (str %)) ql)]
+                                  (fn [i] (or (hit? (:title i)) (hit? (:id i)))))))]
+     (apply every-pred preds))))
 
 (defn id-jump
   "The issue whose id `q` names outright, or nil. Matching is EXACT (after a

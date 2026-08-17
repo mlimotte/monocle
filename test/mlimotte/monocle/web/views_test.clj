@@ -184,7 +184,7 @@
     (is (not (string/includes? js "$gws='';")) "the workspace pin survives")
     (is (not (string/includes? js "$gcollapsed='';")) "folded subtrees survive"))
   (testing "and every filter rides the fetch query string"
-    (is (= #{:type :priority :assignee :label :issue :ws :collapsed}
+    (is (= #{:ready :type :priority :assignee :label :issue :ws :collapsed}
            (set (map :param views/extra-filters)))
         "engine-owned q/status excluded; issue, ws and collapse carried")
     (is (every? (comp seq :signal) views/extra-filters))))
@@ -521,3 +521,68 @@
       (is (= #{} (:hidden (views/resolve-request
                            {:workspace/registry {:file f :default-workspace "/nonexistent/x"}}
                            {:request-method :get :query-params {} :cookies {}})))))))
+
+;; ── the ready filter ────────────────────────────────────────────────────────
+
+(deftest ready-leads-the-status-row-and-toggles-through-one-signal
+  (let [html (render (#'views/status-checks {:status ""} vocab))]
+    (is (string/includes? html "id=\"st-ready-0\"") "off by default")
+    (is (string/includes? html "ready-check") "and set apart from the statuses")
+    (testing "its toggle moves a literal into the one signal (§1)"
+      (is (string/includes? html "$gready=&quot;1&quot;;")))
+    (testing "the no-JS GET fallback carries it too"
+      (is (string/includes? html "name=\"ready\""))))
+  (testing "and unticking it clears the signal rather than inventing a value"
+    (let [html (render (#'views/status-checks {:status "" :ready "1"} vocab))]
+      (is (string/includes? html "id=\"st-ready-1\""))
+      (is (string/includes? html "$gready=&quot;&quot;;")))))
+
+(deftest ready-takes-the-status-row-out-of-play
+  ;; FR-007: ready work is open-only, so a status tick under it could only
+  ;; subtract from a set that is already narrower — a click that silently does
+  ;; nothing. Disabled and dimmed, never hidden: the set that comes back when
+  ;; ready is unticked has to stay readable.
+  (let [off (render (#'views/status-checks {:status ""} vocab))
+        on  (render (#'views/status-checks {:status "" :ready "1"} vocab))]
+    (is (not (string/includes? off "disabled")))
+    (is (string/includes? on "disabled"))
+    (is (string/includes? on "status-boxes-off"))
+    (is (string/includes? on "checked") "the ticks are still shown")
+    (testing "and every box id changes, so the morph REPLACES rather than patches (§8)"
+      (is (string/includes? on "id=\"st-open-1-off\""))
+      (is (not (string/includes? on "id=\"st-open-1\""))))))
+
+(deftest ready-is-a-flag-in-the-active-filter-line-and-swallows-status
+  (let [line (fn [params]
+               (render (#'views/toolbar params [] {:statuses vocab :match-count 3})))]
+    (testing "a flag prints its label alone, not `ready work1`"
+      (let [html (line {:ready "1"})]
+        (is (string/includes? html "ready work"))
+        (is (not (string/includes? html "ready work1")))))
+    (testing "and the status it disregarded is not listed as if it applied"
+      (let [html (line {:ready "1" :status "all" :type "bug"})]
+        (is (not (string/includes? html "status=all")))
+        (is (string/includes? html "type=bug") "the filters bd ready takes still show")
+        (is (string/includes? html "status filter off") "and the line says why")))
+    (testing "without ready the status filter is listed as usual"
+      (is (string/includes? (line {:status "all"}) "status=all")))))
+
+(deftest no-ready-work-is-an-answer-not-a-filter-mistake
+  (let [empty-state #'views/empty-state]
+    (is (string/includes? (render (empty-state {:ready "1"})) "No ready work"))
+    (is (not (string/includes? (render (empty-state {:ready "1"})) "clear filters"))
+        "there is nothing to undo — an empty ready view is a real answer")
+    (testing "but ready PLUS another filter is back to the ordinary message"
+      (is (string/includes? (render (empty-state {:ready "1" :type "bug"}))
+                            "Filters are hiding")))
+    (testing "and without it nothing changed"
+      (is (string/includes? (render (empty-state {})) "No open issues"))
+      (is (string/includes? (render (empty-state {:type "bug"})) "Filters are hiding")))))
+
+(deftest ready-is-canonicalised-where-it-enters
+  (let [p #(:ready (views/view-params {:query-params {"ready" %}}))]
+    (is (= "1" (p "1")))
+    (is (= "1" (p "true")) "any non-blank means on, and leaves as the one spelling")
+    (is (= "1" (p " yes ")))
+    (is (nil? (p "")) "blank is off")
+    (is (nil? (:ready (views/view-params {:query-params {}}))))))

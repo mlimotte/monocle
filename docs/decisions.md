@@ -940,3 +940,46 @@ The keyword parse is heuristic and always will be. `NOT DONE: …` gets no pill 
 only) and `HTTP: the header` gets one. Both were accepted over a closed keyword list,
 which would silently ignore the third word the user invents — indistinguishable from a
 bug, in a store where the comment cannot be edited to work around it.
+
+## 2026-08-17 — `bd ready` becomes a filter, computed in-process
+
+**Decision.** A `ready` checkbox leads the status row, backed by `query/ready-pred`:
+open, not ephemeral, and no `blocks` edge to an unclosed issue. It is derived from the
+`bd list --all --json` the grid already makes — `issue/parse-blockers` keeps the
+dependency EDGE records the parser used to drop, as a derived `:blocked-by` set, and
+`:ephemeral` is parsed. `filter-pred` gains a 2-arity taking the full set, and `:ready`
+REPLACES the status predicate; the status boxes render disabled and dimmed under it.
+`ready=1` in the address, `:flag? true` in `filter-params`. New: ui-conventions §15.
+
+**Why.** `bd ready` is the question an agent or a maintainer actually asks — what can I
+pick up right now — and it was the one bd answer with no equivalent in the viewer. Doing
+it in-process rather than shelling out to `bd ready` keeps the one-fork-per-render
+property (the same trade monocle-ri0 holds for the closed filter) and it composes with
+the grid's own sort, paging, tree and filters, which a merged id list from a second
+command would not.
+
+Every clause was MEASURED against bd 1.0.3 rather than read out of its help text, which
+says only "open issues with no active blockers": `parent-child` edges do not block (an
+open child of an open epic is ready, and so is the epic); a blocker stops blocking only
+when CLOSED, not merely when not-open; wisps are excluded; a past `defer_until` leaves the
+status `open` and the issue ready, so the status field is authoritative and needs no date
+arithmetic; a dangling blocker id does not block.
+
+**Cost.** This is a REIMPLEMENTATION of somebody else's predicate, and it will drift the
+day bd changes its mind — silently, in the direction of showing the wrong work. That is
+paid for with `^:integration ready-pred-agrees-with-bd-ready`, which runs `bd ready`
+beside `ready-pred` over a seeded scratch workspace AND the repo's own and compares the
+sets. It is a live oracle rather than a frozen fixture on purpose: a fixture would have
+pinned today's answer and still gone quietly wrong. Verified at authoring time on four
+workspaces (1117 issues, 33 ready between them) and in a browser against ../thread
+(24 matches, identical ids to `bd ready`).
+
+Two divergences from the CLI are deliberate: `bd ready` defaults to `-n 10` and a priority
+sort, where the grid keeps the user's sort and its own paging. The FILTER is what is
+mimicked, not the command's presentation.
+
+Rejected: making `ready` a seventh status checkbox (it is a join, not a value, and ticking
+it beside `closed` has no coherent meaning); ANDing it with the status filter (a status
+tick could then only subtract from an open-only set — a click that silently does nothing);
+and leaving the status boxes live but ignored (same silent no-op, which is why they are
+disabled and dimmed instead).

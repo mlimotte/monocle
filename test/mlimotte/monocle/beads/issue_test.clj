@@ -98,6 +98,40 @@
                       [{:text "dated" :created_at "2026-08-13T20:06:43Z"}
                        {:text "undated"}])))))
 
+;; ── blockers: the one derived key ───────────────────────────────────────────
+
+(deftest blockers-parse-from-both-wire-shapes
+  (testing "bd list gives EDGE records — depends_on_id + type"
+    (is (= #{"x-2"} (:blocked-by (issue/parse-issue
+                                  {:id "x-1"
+                                   :dependencies [{:issue_id "x-1" :depends_on_id "x-2"
+                                                   :type "blocks"}]})))))
+  (testing "bd show --long gives FULL records — id + dependency_type"
+    (is (= #{"x-2"} (:blocked-by (issue/parse-issue
+                                  {:id "x-1"
+                                   :dependencies [{:id "x-2" :title "B" :status "open"
+                                                   :dependency_type "blocks"}]}))))))
+
+(deftest parent-child-is-not-a-blocker
+  ;; measured: bd reports an open child of an open epic as ready
+  (let [i (issue/parse-issue {:id "x-1"
+                              :dependencies [{:issue_id "x-1" :depends_on_id "epic"
+                                              :type "parent-child"}
+                                             {:issue_id "x-1" :depends_on_id "x-9"
+                                              :type "blocks"}]})]
+    (is (= #{"x-9"} (:blocked-by i)) "only the blocks edge counts"))
+  (is (not (contains? (issue/parse-issue
+                       {:id "x-1" :dependencies [{:issue_id "x-1" :depends_on_id "epic"
+                                                  :type "parent-child"}]})
+                      :blocked-by))
+      "blocked by nothing leaves the key absent, like every other empty"))
+
+(deftest ephemeral-rides-through-the-parser
+  ;; bd's `ready` excludes wisps, so the flag has to survive the parse
+  (is (true? (:ephemeral (issue/parse-issue {:id "w" :ephemeral true}))))
+  (is (not (contains? (issue/parse-issue {:id "x"}) :ephemeral))
+      "an ordinary issue carries no such key"))
+
 (deftest date-cell-branches-and-fallback
   (let [t #(java.time.Instant/parse %)]
     (is (= :closed (:event (issue/date-cell {:closed-at (t "2026-01-01T00:00:00Z")

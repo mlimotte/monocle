@@ -146,6 +146,9 @@
    them can drift out of step with another."
   [{:param :q        :signal "gq"        :label "title/id~"}
    {:param :status   :signal "gstatus"   :label "status="}
+   ;; A FLAG, not a value: it is on or absent, so the active-filter line prints
+   ;; the label alone rather than `ready work1`.
+   {:param :ready    :signal "gready"    :label "ready work" :flag? true}
    {:param :type     :signal "gtype"     :label "type="}
    {:param :priority :signal "gpriority" :label "priority="}
    {:param :assignee :signal "gassignee" :label "assignee="}
@@ -182,6 +185,9 @@
                      (when-not (string/blank? v) v)))]
     {:q        (p "q")
      :status   (p "status")
+     ;; a flag, canonicalised on the way in: any non-blank value means on, and
+     ;; what rides in the address from here is always `ready=1`
+     :ready    (when (p "ready") "1")
      :type     (p "type")
      :priority (p "priority")
      :assignee (p "assignee")
@@ -497,8 +503,20 @@
    hides closed issues; saying so keeps the exclusion visible (FR-003). The
    filtered-empty state explains itself and offers the clear (US4 sc. 3)."
   [params]
-  (if (filters-active? params)
+  (cond
+    ;; "nothing matched" is the wrong sentence for ready: an empty result is a
+    ;; real and common ANSWER (everything open is in progress or blocked), and
+    ;; it should read as one rather than as a filter mistake to undo
+    (and (:ready params) (not (filters-active? (dissoc params :ready))))
+    [:span "No ready work in this workspace. "
+     [:span.muted "Every open issue is in progress, deferred, or waiting on a "
+      "blocker that is still open — untick "] [:code "ready"]
+     [:span.muted " to see them."]]
+
+    (filters-active? params)
     [:span "Filters are hiding every issue in this workspace — " (clear-filters-link) "."]
+
+    :else
     [:span "No open issues in this workspace. "
      [:span.muted "Closed issues are hidden by the default status filter — "]
      (clear-filters-link) [:span.muted " restores that default; tick "
@@ -540,36 +558,84 @@
       (empty? ordered)                                        no-status
       :else (string/join "," ordered))))
 
+(def ^:private ready-title
+  "Ready work (bd ready): open, not a wisp, and waiting on no unclosed blocker.
+Ready is open-only, so the status filter does not apply while it is on.")
+
+(defn- ready-check
+  "The `bd ready` filter, leading the status row and fenced off from it.
+
+   It is NOT another status box, and the separation is the point: readiness is
+   a join against every blocker's status, so it SUBSUMES the status set rather
+   than joining it (query/ready-pred). Sitting it inside the row unfenced would
+   read as a seventh status, which is the one thing it is not."
+  [params]
+  (let [signal (signal-of :ready)
+        on?    (boolean (:ready params))]
+    [:span.status-check.ready-check
+     ;; id encodes identity AND state, like every box in this row (§8)
+     [:input (cond-> {:type "checkbox" :id (str "st-ready-" (if on? 1 0))
+                      "data-on:change"
+                      ;; the value its own toggle produces, through cheshire
+                      ;; like every other generated expression (§5) — the same
+                      ;; shape as the status box beside it
+                      (grid/fetch-js "/"
+                                     (str "$" signal "="
+                                          (cheshire/generate-string (if on? "" "1"))
+                                          ";$gpage=1;")
+                                     extra-filters)}
+               on? (assoc :checked true))]
+     [:label {:for (str "st-ready-" (if on? 1 0))} "ready"]]))
+
 (defn- status-checks
-  "The status filter as a slim row of checkboxes under the choosers. Status is
-   the one filter that is a SET — bd's --status takes a list, and the default
-   is a set (everything but closed) that no single option can name — so the
-   control shows the whole vocabulary with the current set ticked.
+  "The status filter as a slim row of checkboxes under the choosers, led by the
+   `ready` flag. Status is the one filter that is a SET — bd's --status takes a
+   list, and the default is a set (everything but closed) that no single option
+   can name — so the control shows the whole vocabulary with the current set
+   ticked.
 
    Each box carries the server-computed `status` value ITS OWN toggle produces
    (ui-conventions §1), and its id encodes identity AND state so a re-render
    REPLACES the node instead of morphing an attribute a user click already
-   dirtied (§8)."
+   dirtied (§8).
+
+   **`ready` disables the row.** Ready work is open-only, so a status tick
+   under it could only ever subtract from a set that is already narrower — a
+   click that silently does nothing, which is worse than a control that says it
+   is not in play (FR-007: no affordance that cannot work). The ticks stay
+   VISIBLE while disabled, so the set the user returns to when they untick
+   `ready` is not a surprise."
   [params statuses]
   (let [signal   (signal-of :status)
+        ready?   (boolean (:ready params))
         selected (status-set (:status params) statuses)]
-    [:div.filter-status-row {:title "Status filter — bd's default is everything except closed"}
-     ;; the no-JS GET fallback still submits the canonical value
+    [:div.filter-status-row
+     {:title (if ready? ready-title
+                 "Status filter — bd's default is everything except closed")}
+     ;; the no-JS GET fallback still submits the canonical values
      [:input {:type "hidden" :name "status" :data-bind signal
               :value (or (:status params) "")}]
-     (for [s statuses
-           :let [on?  (contains? selected s)
-                 next (status-value ((if on? disj conj) selected s) statuses)
-                 id   (str "st-" s "-" (if on? 1 0))]]
-       [:span.status-check
-        [:input (cond-> {:type "checkbox" :id id
-                         "data-on:change"
-                         (grid/fetch-js "/"
-                                        (str "$" signal "=" (cheshire/generate-string next)
-                                             ";$gpage=1;")
-                                        extra-filters)}
-                  on? (assoc :checked true))]
-        [:label {:for id} s]])]))
+     [:input {:type "hidden" :name "ready" :data-bind (signal-of :ready)
+              :value (or (:ready params) "")}]
+     (ready-check params)
+     [:span.status-row-sep {:aria-hidden "true"} "·"]
+     (into [:span (cond-> {:class "status-boxes"}
+                    ready? (assoc :class "status-boxes status-boxes-off"
+                                  :title ready-title))]
+           (for [s statuses
+                 :let [on?  (contains? selected s)
+                       next (status-value ((if on? disj conj) selected s) statuses)
+                       id   (str "st-" s "-" (if on? 1 0) (when ready? "-off"))]]
+             [:span.status-check
+              [:input (cond-> {:type "checkbox" :id id
+                               "data-on:change"
+                               (grid/fetch-js "/"
+                                              (str "$" signal "=" (cheshire/generate-string next)
+                                                   ";$gpage=1;")
+                                              extra-filters)}
+                        on?    (assoc :checked true)
+                        ready? (assoc :disabled true))]
+              [:label {:for id} s]]))]))
 
 (defn- toolbar
   "Filter form (search, the choosers, and the status checkbox row — options
@@ -620,9 +686,16 @@
        [:p.active-filters
         [:span.muted "Active filters: "]
         (->> filter-params
-             (keep (fn [{:keys [param label]}]
-                     (when-let [v (get params param)] (str label v))))
+             ;; a flag prints its label alone; ready additionally SWALLOWS the
+             ;; status filter, so listing `status=…` beside it would name a
+             ;; filter that is not being applied
+             (remove #(and (:ready params) (= :status (:param %))))
+             (keep (fn [{:keys [param label flag?]}]
+                     (when-let [v (get params param)]
+                       (if flag? label (str label v)))))
              (string/join ", "))
+        (when (:ready params)
+          [:span.muted " (open, unblocked — status filter off)"])
         (str " — " match-count (if (= 1 match-count) " match · " " matches · "))
         (clear-filters-link)])]))
 
@@ -662,7 +735,12 @@
                                tree/assemble
                                (query/filter-tree (if jump
                                                     (query/id-jump-pred (:id jump))
-                                                    (query/filter-pred params)))
+                                                    ;; the full set, because
+                                                    ;; `ready` is a join
+                                                    ;; against every blocker's
+                                                    ;; status, not a property
+                                                    ;; of one issue
+                                                    (query/filter-pred params parsed)))
                                (query/sort-tree (:sort params) (:dir params)))
                 sole       (query/sole-match roots)
                 page-roots (query/paginate roots (:page params) page-size)
