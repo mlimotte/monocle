@@ -692,11 +692,11 @@
               {(editors/label-add-signal id) "brand-new-label"})
       (is (= ["brand-new-label"] (:labels (stored dir id)))))))
 
-(deftest ^:integration the-quick-add-chooser-reads-the-configured-pinned-labels
+(deftest ^:integration the-add-suggestions-read-the-configured-pinned-labels
   ;; A handler that does not carry the setting from the resolved request
-  ;; silently renders the chooser without the user's own labels in it, which
-  ;; looks like "the config did nothing" rather than like a wiring bug — the
-  ;; exact confusion this setting must not produce. The value comes from the
+  ;; silently renders the suggestions without the user's own labels in them,
+  ;; which looks like "the config did nothing" rather than like a wiring bug —
+  ;; the exact confusion this setting must not produce. The value comes from the
   ;; user's config FILE, so the test writes it there rather than into the ctx.
   (let [dir   (scratch-ws!)
         other (seed! dir "label vocabulary source")
@@ -709,8 +709,7 @@
                        :workspaces [{:path dir :label "scratch"}]
                        :pinnedLabels [{:name "polish" :color "#f5c542"}]}))
           body (:body (writes/label-editor ctx (get-req dir {"id" id})))]
-      (is (string/includes? body "label-quick"))
-      (is (< (string/index-of body "Pinned") (string/index-of body "In use")))
+      (is (string/includes? body "<datalist"))
       (is (< (string/index-of body "polish") (string/index-of body "vocabulary-label"))
           "the configured label leads the labels the workspace happens to hold"))))
 

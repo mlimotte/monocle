@@ -105,3 +105,28 @@
       "no expression, no control — this namespace generates none of its own")
   (is (string/includes? (panel-html :copy-js (fn [id] (str "COPY(" id ")")))
                         "COPY(mc-1)")))
+
+;; ── the sticky identity strip ───────────────────────────────────────────────
+
+(deftest the-identity-strip-holds-everything-that-says-which-issue-this-is
+  ;; ui-conventions §9: the panel scrolls its own body, so the id, the title,
+  ;; the labels and both exits ride in ONE sticky wrapper. Several stacked
+  ;; stickies would need computed offsets, and the title wraps to a variable
+  ;; number of lines.
+  (let [html  (panel-html :dismiss-js "DISMISS" :copy-js (fn [id] (str "COPY(" id ")")))
+        strip (re-find #"(?s)<div class=\"panel-sticky\">.*?</header>.*?(?=<dl)" html)]
+    (is (some? strip))
+    (doseq [part ["mc-1" "copy-id" "panel-fullpage" "panel-dismiss"
+                  "panel-title" "A title" "panel-labels" "polish"]]
+      (is (string/includes? strip part) (str part " is inside the strip")))
+    (is (not (string/includes? strip "panel-meta"))
+        "and the scrolling body is not")))
+
+(deftest a-hidden-title-or-label-row-still-leaves-a-strip
+  ;; hiddenFields subtracts rows; it must not leave a wrapper the CSS pins with
+  ;; nothing in it but the header, nor drop the wrapper the header needs.
+  (let [html (panel-html :dismiss-js "DISMISS" :hidden #{:title :labels})]
+    (is (string/includes? html "panel-sticky"))
+    (is (string/includes? html "panel-dismiss"))
+    (is (not (string/includes? html "panel-title")))
+    (is (not (string/includes? html "panel-labels")))))

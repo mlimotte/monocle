@@ -501,47 +501,44 @@
     (is (string/includes? expr (editors/label-open-signal "monocle-4jc"))
         "and opens the editor immediately, without waiting for it")))
 
-;; --- US5: the quick-add chooser ---------------------------------------------
+;; --- US5: the one add control -----------------------------------------------
 
 (def ^:private pinned
   [{:name "polish" :color "#f5c542"} {:name "agent-candidate"}])
 
-(deftest the-quick-add-chooser-leads-with-the-pinned-labels
+(deftest one-control-takes-the-add-not-two
+  ;; The datalist-backed field offers what exists AND accepts what does not, so
+  ;; a grouped <select> beside it only repeated its own suggestions.
   (let [html (render (editors/label-block {:id "monocle-4jc" :ws "/ws"} nil
                                           {:editable? true :pinned pinned
                                            :suggestions ["zebra"]}))]
-    (is (string/includes? html "label-quick"))
-    (is (< (string/index-of html "Pinned") (string/index-of html "In use"))
-        "the pinned group comes first")
+    (is (not (string/includes? html "<select")) "no second chooser")
+    (is (string/includes? html "<datalist"))
+    (is (string/includes? html (str "list=\"lsug-" (editors/hex-id "monocle-4jc") "\""))
+        "and the field points at it")))
+
+(deftest the-suggestions-lead-with-the-pinned-labels
+  ;; A datalist has no <optgroup>, so order is the only signal it offers.
+  (let [html (render (editors/label-block {:id "monocle-4jc" :ws "/ws"} nil
+                                          {:editable? true :pinned pinned
+                                           :suggestions ["zebra"]}))]
     (is (< (string/index-of html "polish") (string/index-of html "zebra")))))
 
-(deftest choosing-a-label-moves-it-into-the-pending-signal-and-posts
-  ;; ui-conventions §11: the client MOVES a value the server named. It does not
-  ;; work the add out — the URL is the same one the text field's Enter posts,
-  ;; and the server reads the pending signal either way.
-  (let [html (render (editors/label-block {:id "monocle-4jc" :ws "/ws"} nil
-                                          {:editable? true :pinned pinned}))
-        expr (second (re-find #"class=\"field-select label-quick\"[^>]*data-on:change=\"([^\"]*)\"" html))]
-    (is (some? expr))
-    (is (string/includes? expr (str "$" (editors/label-add-signal "monocle-4jc") "=evt.target.value")))
-    (is (string/includes? expr "@post("))
-    (is (string/includes? expr "op=add"))
-    (is (not (string/includes? expr "polish"))
-        "no label text in the expression at all — the value travels as a signal")))
-
-(deftest the-chooser-is-offered-before-any-suggestion-read-lands
-  ;; FR-016c: pinned labels come from config, so the selector works with the
+(deftest the-suggestions-are-offered-before-any-suggestion-read-lands
+  ;; FR-016c: pinned labels come from config, so the field suggests with the
   ;; suggestion GET still in flight, or failed.
   (let [html (render (editors/label-block {:id "x" :ws "/ws"} nil
                                           {:editable? true :pinned pinned}))]
-    (is (string/includes? html "label-quick"))
-    (is (string/includes? html "Pinned"))
-    (is (not (string/includes? html "In use")))))
+    (is (string/includes? html "<datalist"))
+    (is (string/includes? html "<option value=\"polish\""))))
 
-(deftest nothing-to-choose-from-renders-no-chooser
-  ;; an empty selector is worse than none
+(deftest nothing-to-suggest-still-takes-a-new-label
+  ;; an empty suggestion list is worse than none — but the field stays, because
+  ;; it is the one that takes a label the workspace has never seen
   (let [html (render (editors/label-block {:id "x" :ws "/ws"} nil {:editable? true}))]
-    (is (not (string/includes? html "label-quick"))))
+    (is (not (string/includes? html "<datalist")))
+    (is (not (string/includes? html "list=\"lsug-")))
+    (is (string/includes? html "field-input")))
   (testing "and a label the issue already has is not offered as an add"
     (let [html (render (editors/label-block {:id "x" :ws "/ws"} ["polish"]
                                             {:editable? true :pinned pinned}))]

@@ -240,38 +240,44 @@
         ed {:ws ws :id id :editable? editable? :hidden hidden}]
     (panel-shell
      {:query query}
-     [:header.panel-header
-      [:h3 [:code id]
-       ;; The keyboard-reachable half of the copy affordance (§10: an action
-       ;; only a pointer can reach is not an action). The list's is
-       ;; Option+click, which costs a dense row no space; here there is one
-       ;; issue and room for a button.
-       (when copy-js
-         [:button.copy-id {:type "button" :title "Copy this issue id"
-                           :aria-label "Copy this issue id"
-                           "data-on:click" (copy-js id)} "⧉"])]
-      ;; the full-page link and dismiss belong to the split view; the
-      ;; standalone page (no dismiss-js) IS the full page
-      (when dismiss-js
-        [:span.panel-header-actions
-         [:a.panel-fullpage {:href (issue-href ws id) :target "_blank"
-                             :title "Open full page in a new tab"} "open full page ↗"]
-         [:button#panel-dismiss.panel-dismiss
-          {:type "button" :title "Dismiss (Esc)" "data-on:click" dismiss-js} "✕"]])]
-     ;; The panel's pencil is permanently visible: one issue, no density cost
-     ;; (FR-010a). `editable?` is false on a workspace whose data could not be
-     ;; read — no affordance that cannot work (FR-007).
-     (when-not (hidden :title)
-       [:h4.panel-title
-        (editors/read-field {:field :title :id id :ws (:path ws) :surface :panel
-                             :editable? (boolean editable?)}
-                            title)])
-     ;; Always rendered, even with no labels: an unlabelled issue must be
-     ;; labellable (FR-040), and the block is the morph target every label
-     ;; change patches (FR-045).
-     (when-not (hidden :labels)
-       (editors/label-block {:id id :ws (:path ws)} labels
-                            {:editable? (boolean editable?) :pinned pinned}))
+     ;; WHICH issue this is, and what closes it — pinned to the top of the
+     ;; panel's own scrollport (.panel-sticky). The panel scrolls a long
+     ;; description past a header that would otherwise leave the reader with no
+     ;; id, no title, no way out; the labels ride along because they are the
+     ;; other thing being read WHILE scrolling elsewhere in the body.
+     [:div.panel-sticky
+      [:header.panel-header
+       [:h3 [:code id]
+        ;; The keyboard-reachable half of the copy affordance (§10: an action
+        ;; only a pointer can reach is not an action). The list's is
+        ;; Option+click, which costs a dense row no space; here there is one
+        ;; issue and room for a button.
+        (when copy-js
+          [:button.copy-id {:type "button" :title "Copy this issue id"
+                            :aria-label "Copy this issue id"
+                            "data-on:click" (copy-js id)} "⧉"])]
+       ;; the full-page link and dismiss belong to the split view; the
+       ;; standalone page (no dismiss-js) IS the full page
+       (when dismiss-js
+         [:span.panel-header-actions
+          [:a.panel-fullpage {:href (issue-href ws id) :target "_blank"
+                              :title "Open full page in a new tab"} "open full page ↗"]
+          [:button#panel-dismiss.panel-dismiss
+           {:type "button" :title "Dismiss (Esc)" "data-on:click" dismiss-js} "✕"]])]
+      ;; The panel's pencil is permanently visible: one issue, no density cost
+      ;; (FR-010a). `editable?` is false on a workspace whose data could not be
+      ;; read — no affordance that cannot work (FR-007).
+      (when-not (hidden :title)
+        [:h4.panel-title
+         (editors/read-field {:field :title :id id :ws (:path ws) :surface :panel
+                              :editable? (boolean editable?)}
+                             title)])
+      ;; Always rendered, even with no labels: an unlabelled issue must be
+      ;; labellable (FR-040), and the block is the morph target every label
+      ;; change patches (FR-045).
+      (when-not (hidden :labels)
+        (editors/label-block {:id id :ws (:path ws)} labels
+                             {:editable? (boolean editable?) :pinned pinned}))]
      ;; Editable fields first, then the ones the tracker computes or stamps.
      ;; The split is FR-018/FR-019 and it is visible in the code: anything
      ;; reached through `editable-row` has an editor, anything reached through

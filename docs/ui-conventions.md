@@ -251,6 +251,55 @@ rule extended: the server stamps its canonical query string on the list target's
 panel to its empty state, and drop the record from the address. A CSS-only hide leaves
 a stale record in the URL and in the DOM.
 
+**The panel scrolls its own body; what says WHICH record it is must not scroll with
+it.** The panel is a scroll container beside a list that is also scrolling — two scroll
+positions, one of which can leave the reader looking at prose with no id above it, no
+title, and no way out. Wrap the identity (id, title, the labels, the full-page link, the
+dismiss) in one sticky strip at `top: 0`; do not stack several stickies with computed
+offsets, which breaks the moment one of them wraps to a second line.
+
+Two mechanics bite here, both measured rather than assumed:
+
+- **A sticky box is pinned by its MARGIN box.** Pulling the strip up over the
+  container's padding with a negative `margin-top` leaves a gap of exactly that size for
+  the body to scroll through. Give the *strip* the container's top padding and set the
+  container's to `0` instead — `:has(.sticky-child)` scopes that to the states that have
+  one. Negative *horizontal* margins carry no such constraint and are the right way to
+  full-bleed the opaque ground out over the side padding.
+- **An overflow ancestor is the scrollport, even when it never scrolls.** The standalone
+  full page relaxes the panel's `max-height` but left `overflow-y: auto` behind, so the
+  strip stayed anchored to a container that had nothing to scroll and slid away. Hand
+  the scroll back to the window (`overflow: visible`) on that surface.
+
+The strip's `z-index` is its own token, above the body it covers and far below
+`--mc-pop-z` — chrome that can hide a toast is chrome that eats a message.
+
+**Pinned chrome declares its own height; everything below measures from that token.**
+The top nav pins too, and the panel then has to clear it — a second offset, and a shorter
+`max-height`. CSS cannot read one element's height into another's `top`, so the height is
+a token (`--mc-nav-h`) and the bar carries it as its own `min-height`. That inverts the
+fragile version: the number is not an observation of the bar that silently goes stale, it
+is the bar's definition, and the layout it feeds cannot disagree with it.
+
+Three things make that safe, and all three are load-bearing:
+
+- **Round the token UP from the measured natural height.** Then the error is a hairline
+  gap, never an overlap. (Measured 2.433rem, declared 2.5rem.)
+- **Express it in `rem`, never `px`.** Pico scales the ROOT font size with the viewport
+  — 16px to 21px here — so a px height is right at exactly one window width. Every input
+  to the bar's natural height is rem-based, so the ratio holds: checked at each of Pico's
+  steps, the peak is 2.477rem at the 16px end.
+- **A pinned bar cannot have a gap above it.** Its container gives up its top padding
+  (§ the margin-box rule above applies to the bar too), or the page scrolls through the
+  strip left behind.
+
+Where a surface pins *both*, the inner one takes the outer one's height as its offset:
+the standalone issue page's identity strip sits at `top: var(--mc-nav-h)`, because there
+the strip's scrollport is the window — the same window the nav is pinned to. In the split
+view the strip's scrollport is the panel, which the nav never reaches, so `top: 0` is
+right there. Same class, two offsets, and which one applies is a fact about the
+scrollport, not about the element.
+
 **Gotchas specific to this pattern:**
 
 - **Switching the parent context (workspace, project, tenant) MUST clear the open
@@ -462,15 +511,23 @@ Two rules the first attempt got wrong, both worth stating:
 
 ### Significant values lead the chooser, in their own group
 
-A chooser that lists them (a filter `<select>`, the panel's quick-add) puts them first
-in an `<optgroup>` rather than merely at the top: position alone does not say *why* the
-first two are first. The rest of the list follows in its own group, with a significant
-value never repeated there. A group with no members is omitted, so the unconfigured case
+A chooser that lists them (the list's label filter `<select>`) puts them first in an
+`<optgroup>` rather than merely at the top: position alone does not say *why* the first
+two are first. The rest of the list follows in its own group, with a significant value
+never repeated there. A group with no members is omitted, so the unconfigured case
 renders exactly the flat list it rendered before — the whole feature is opt-in.
 
 A significant value is offered **whether or not the data currently holds it**: a workflow
 label with nothing on it is a question worth being able to ask. The consequence is that a
 filter can now legitimately return zero rows.
+
+**A `<datalist>` gets the ordering and not the grouping, and that is the whole reason to
+prefer it anyway.** It has no `<optgroup>`, so significant values can only lead — but it
+is attached to a text field that *also* accepts a value not in the list. Where the
+control must take something new (adding a label), that one field is a strict superset of
+a `<select>` beside it, and the two together read as two choosers for one job. Offer the
+grouped `<select>` where the vocabulary is closed (a filter picks what exists); offer the
+datalist field where it is open, and offer only it.
 
 ### A configured color is the §7 inline-style exception, and the ink is computed
 
@@ -494,8 +551,9 @@ value over RAW — validating in two places means one of them is eventually laxe
 since the file is hand-edited, one bad entry is skipped rather than thrown on: a typo
 must not blank the page. Anything a chooser can render (a
 label name, a value text) is still ordinary escaped HTML — and still never interpolated
-into a generated expression: the quick-add `<select>` moves the chosen value into a
-signal the server named (§11) and posts the same URL the free-text field posts.
+into a generated expression: the filter `<select>` moves the chosen value into a signal
+the server named (§11), and the label field's `<datalist>` options are inert markup the
+browser copies into the input, so no generated expression ever names a label at all.
 
 ### A setting that re-skins everything is still one attribute
 

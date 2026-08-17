@@ -885,35 +885,6 @@
             "+' from this issue?')){@post('" (label-url target :remove label) "')}")}
       "×"])))
 
-(defn- label-quick-add
-  "Pick an existing label rather than typing it. Rungs (a)+(b): a native
-   `<select>` whose change MOVES the chosen value into the editor's pending
-   signal and posts the same add URL the text field's Enter posts
-   (ui-conventions.md §11 — nothing client-side works the value out, and the
-   server reads one place either way).
-
-   `groups` is `labels/chooser-options`, so the configured pinned labels sit in
-   their own group at the top. Those come from config, not from a bd read, so
-   the selector is useful even before the suggestion GET lands, or after it
-   failed (FR-016c). nil when there is nothing to offer — an empty chooser is
-   worse than none.
-
-   The chosen option removes itself on success (the block re-renders with that
-   label now applied, and applied labels are excluded), so the control never
-   sits there showing a stale pick."
-  [target pending groups]
-  (when (seq groups)
-    (into [:select.field-select.label-quick
-           {:aria-label "Add an existing label"
-            "data-indicator:fetching" ""
-            "data-on:change"
-            (str "$" pending "=evt.target.value;"
-                 "if($" pending "){@post('" (label-url target :add) "')}")}
-           [:option {:value ""} "pick…"]]
-          (for [{:keys [group options]} groups]
-            (into [:optgroup {:label group}]
-                  (for [[v txt] options] [:option {:value v} txt]))))))
-
 (defn label-block
   "The label area (FR-040/FR-045). Always offers the add affordance — an
    unlabelled issue must be labellable — and shows no empty artifact when the
@@ -923,17 +894,22 @@
    deliberate: only one of the two loses information, and the remove
    affordance sits right beside the result of the add.
 
+   One control takes the add, not two: a `<datalist>`-backed text field offers
+   the labels that exist AND accepts one that does not, so a second grouped
+   `<select>` beside it only ever repeated its own suggestions. The cost is the
+   datalist's — it has no `<optgroup>`, so pinned labels lead the list instead
+   of sitting under a heading.
+
    `:pinned` is the configured significant-label list (web/labels): it colors
-   the chips, opens the quick-add selector, and leads the datalist."
+   the chips and leads the datalist."
   [{:keys [id] :as target} applied {:keys [editable? suggestions message pinned]}]
   (let [pending (label-add-signal id)
         open?   (label-open-signal id)
         list-id (str "lsug-" (hex-id id))
         idx     (labels/by-name pinned)
-        ;; a label the issue already has is not an add — it drops out of both
-        ;; the selector and the datalist
-        sugg    (labels/suggestion-values pinned suggestions applied)
-        groups  (labels/chooser-options pinned suggestions applied)]
+        ;; a label the issue already has is not an add — it drops out of the
+        ;; suggestions
+        sugg    (labels/suggestion-values pinned suggestions applied)]
     [:div {:id (labels-element-id id) :class "panel-labels"}
      (when (seq applied)
        [:span.label-pills
@@ -952,9 +928,8 @@
           "data-on:click" (str "$" open? "=true;@get('" (label-url target :add) "')")}
          "＋ label"]
         [:span.label-editor {:data-show (str "$" open?)}
-         ;; pick one that exists, or type one that does not — the selector
-         ;; leads because most adds are a label the workspace already uses
-         (label-quick-add target pending groups)
+         ;; pick one that exists (the datalist) or type one that does not —
+         ;; one field does both
          [:input.field-input
           (cond-> {:type "text" :data-bind pending :autocomplete "off"
                    :placeholder "label"

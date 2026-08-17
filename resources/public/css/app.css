@@ -6,7 +6,11 @@
 .monocle-shell main {
   max-width: var(--mc-main-max-w);
   padding-inline: var(--mc-main-pad-x);
-  padding-block: var(--mc-main-pad-y); /* Pico's default main padding is airy */
+  /* Pico's default main padding is airy. NO top padding: the nav is the first
+     thing in here and it pins to the window, so any gap above it is a strip
+     the page scrolls through. The side padding is safe — nothing paints in
+     those gutters. */
+  padding-block: 0 var(--mc-main-pad-y);
 }
 
 /* Present to assistive tech and the heading outline, absent from the layout —
@@ -62,11 +66,25 @@ input.grid-filter-q,
 
 /* ── top nav ──────────────────────────────────────────────────────────────── */
 /* A narrow bar with its own surface; the workspace cluster sits on the right,
-   with add-workspace as a popover submenu rather than its own control. */
+   with add-workspace as a popover submenu rather than its own control.
+
+   Pinned at the top of the window: which workspace you are in, and the way to
+   make an issue, are not things to have to scroll back for. `min-height` is
+   how --mc-nav-h stops being an observation and becomes the definition — the
+   panel measures its own offsets from that token, and a bar that quietly grew
+   past it would slide the panel underneath.
+
+   No top margin, and `main` gives up its top padding (below): sticky pins the
+   MARGIN box, so either one would leave a strip of exactly its size for the
+   page to scroll through above the bar. */
 .top-nav {
+  position: sticky;
+  top: 0;
+  z-index: var(--mc-nav-z);
   display: flex;
   align-items: center;
   gap: var(--mc-gap-md);
+  min-height: var(--mc-nav-h);
   background: var(--mc-surface-bg);
   padding: var(--mc-gap-xs) var(--mc-gap-sm);
   border-bottom: var(--mc-hairline) solid var(--mc-line);
@@ -542,17 +560,6 @@ input.grid-filter-q,
   gap: var(--mc-gap-xs);
 }
 
-/* The quick-add chooser: pick a label that exists (pinned ones grouped first)
-   instead of typing it. It takes the editor chrome from .field-select and only
-   caps its width here — a native select sizes to its WIDEST option, and the
-   free-text field beside it is the one that needs the room, because it is the
-   one that takes a NEW label. */
-.label-editor .label-quick {
-  flex: 0 0 auto;
-  width: var(--mc-label-quick-w);
-  min-width: 0;
-}
-
 /* ── notice ───────────────────────────────────────────────────────────────── */
 /* The outcome of a write, full width directly below the nav and OUTSIDE both
    morph targets (002 FR-009a): a close dismisses the panel and refreshes the
@@ -860,7 +867,9 @@ button.tree-toggle:focus-visible {
   border-radius: var(--mc-radius);
   padding: var(--mc-panel-gap);
   position: sticky;
-  top: var(--mc-gap-sm);
+  /* clears the pinned nav — the bar is chrome the panel must sit below, not
+     content it can scroll past */
+  top: calc(var(--mc-nav-h) + var(--mc-gap-sm));
   max-height: var(--mc-panel-max-h);
   overflow-y: auto;
   font-size: var(--mc-font-size-sm);
@@ -918,6 +927,35 @@ button.tree-toggle:focus-visible {
   .panel-resizer {
     display: none;
   }
+}
+
+/* The panel's identity strip — which issue this is, and the two ways out of
+   it (full page, dismiss) — held at the top while the body scrolls under it.
+   .issue-panel is its own scroll container (max-height + overflow-y), so
+   top:0 pins against THAT scrollport, not the window's.
+
+   The strip OWNS the panel's top padding rather than sitting inside it: a
+   sticky box is pinned by its MARGIN box, so pulling it up with a negative
+   top margin leaves a gap of exactly that size for the body to scroll through
+   (measured in Chrome — margin-top:-p with top:0 lands the border box p below
+   the scrollport, not on it). Taking the padding away from the panel puts the
+   strip flush against the border with nothing to peek past it.
+
+   The horizontal negative margins have no such constraint and full-bleed the
+   opaque ground out to the panel's side padding, which is what the scrolled
+   body passes behind. */
+.issue-panel:has(.panel-sticky) {
+  padding-top: 0;
+}
+
+.panel-sticky {
+  position: sticky;
+  top: 0;
+  z-index: var(--mc-sticky-z);
+  margin: 0 calc(-1 * var(--mc-panel-gap)) var(--mc-gap-sm);
+  padding: var(--mc-panel-gap) var(--mc-panel-gap) var(--mc-gap-xs);
+  background: var(--mc-panel-bg);
+  border-bottom: var(--mc-hairline) solid var(--mc-panel-border);
 }
 
 .issue-panel .panel-header {
@@ -1069,10 +1107,25 @@ button.tree-toggle:focus-visible {
   display: none;
 }
 
+/* The full page IS the panel: the window scrolls it, so it must not also be
+   its own scroll container. `overflow: visible` is not cosmetic here — an
+   overflow ancestor becomes the scrollport for `position: sticky` inside it,
+   and this one never scrolls, so .panel-sticky would sit unpinned and slide
+   away. Handing the scroll back to the window is what makes the identity strip
+   hold on this surface too. */
 .issue-standalone .issue-panel {
   position: static;
   max-height: none;
+  overflow: visible;
   flex-basis: auto;
+}
+
+/* Here the strip's scrollport is the WINDOW, not the panel, so `top: 0` would
+   pin it under the nav — which outranks it and would simply hide it. In the
+   split view the panel is the scrollport and the nav is nowhere near it, so
+   the offset belongs on this surface only. */
+.issue-standalone .panel-sticky {
+  top: var(--mc-nav-h);
 }
 
 /* ── rows: selection, focus, context (FR-002f, FR-037) ────────────────────── */

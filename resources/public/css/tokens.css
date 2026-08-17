@@ -54,6 +54,21 @@
   --mc-main-pad-x: 1rem;
   --mc-main-pad-y: 0.5rem;
   --mc-pop-z: 20;
+  /* in-flow chrome held over its own scrolling content (the panel's identity
+     strip). Above the body it covers, well below anything that pops OVER the
+     page — a toast the strip could hide is a message nobody read. */
+  --mc-sticky-z: 1;
+  /* the pinned nav outranks the panel's strip: if the bar ever outgrows
+     --mc-nav-h the overlap must resolve in the bar's favour, since the strip
+     can still be reached by scrolling and the bar cannot. */
+  --mc-nav-z: 10;
+  /* The pinned nav's height — the ONE number the panel's top offset and max
+     height are measured from, so it is also declared as the bar's own
+     `min-height` rather than left to be discovered. Every input to the natural
+     height is rem-based (Pico scales the ROOT font size with the viewport, so
+     px would drift and rem does not); measured at 2.43rem, rounded up so the
+     error is a hairline gap and never an overlap. */
+  --mc-nav-h: 2.5rem;
   --mc-dialog-w: 30rem;
   --mc-dialog-max-w: 90vw;
   /* the shadow's COLOR is split out because `light-dark()` takes colors, not
@@ -104,8 +119,6 @@
      the CONFIGURED color, not against the page. */
   --mc-pill-ink-light: #ffffff;
   --mc-pill-ink-dark: #1b1f2a;
-  /* the panel's quick-add chooser: narrow enough to sit beside the text field */
-  --mc-label-quick-w: 9rem;
 
   /* detail panel — --mc-panel-w is the DEFAULT width; a drag on the resizer
      overrides it on .issue-split (views/panel-resizer) */
@@ -113,7 +126,10 @@
   --mc-panel-min-w: 20rem;
   --mc-panel-border: var(--mc-line);
   --mc-panel-gap: 0.75rem;
-  --mc-panel-max-h: calc(100vh - 2rem);
+  --mc-panel-max-h: calc(100vh - var(--mc-nav-h) - 2rem);
+  /* the panel scrolls, so its identity strip needs an opaque ground to hold
+     over the content sliding under it */
+  --mc-panel-bg: var(--mc-bg);
 
   /* the split's drag handle */
   --mc-resizer-w: 5px;
