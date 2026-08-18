@@ -983,3 +983,44 @@ it beside `closed` has no coherent meaning); ANDing it with the status filter (a
 tick could then only subtract from an open-only set — a click that silently does nothing);
 and leaving the status boxes live but ignored (same silent no-op, which is why they are
 disabled and dimmed instead).
+
+## 2026-08-18 — The new-issue form's labels are the panel's control, on a draft
+
+**Decision.** The create form's `Labels` text box (`comma, separated`) is gone. In its
+place is the same control the detail panel's `＋ label` opens: chips for what the draft
+carries, a `<datalist>`-backed field that suggests the workspace's labels pinned-first
+and still takes one that does not exist, and a `×` per chip. `editors/label-control`
+renders both; the panel and the form differ only in the JavaScript they hand it (which
+signals, which URLs, and whether a remove asks first).
+
+The set itself stays ONE signal (`nwlabels`, the comma-separated string bd takes), and
+the arithmetic is the server's: `POST /issue/create/label` recomputes the list and
+patches it back with the re-rendered chips. Nothing in the browser adds to the set or
+removes from it (ui-conventions §11), even though there is no issue behind it yet and
+so nothing is written.
+
+`GET /issue/create` is new for the same reason `GET /issue/label` exists: the form is
+shown by a signal, so without a fetch there is no moment to pay FR-016b's suggestion
+read on. `＋ New issue` now sets the signal AND fetches, which is also what makes
+`Cancel` honest — it clears signals and leaves the chips it discarded in a hidden form,
+and the next open re-renders them from the (now empty) set.
+
+**Why.** Reported as a bug (monocle-s5v): the form asked the user to remember what the
+workspace's labels are called and to spell them the same way twice, next to a panel that
+had offered them all along.
+
+**Cost.** A label costs a round-trip where it used to cost a keystroke, and each one
+re-renders the whole form. Two alternatives were rejected. Hanging a `<datalist>` on the
+comma-separated box is the cheap version and is a broken control: the browser matches
+options against the WHOLE field value, so it suggests nothing after the first comma and
+replaces everything typed when a suggestion is picked. Doing the set arithmetic in the
+attribute expression (`$nwlabels.split(',')…`) removes the round-trip and puts a second
+implementation of the set's meaning where no test reaches it — the rule §11 exists for.
+
+Two smaller consequences. The form's assignee suggestions moved onto the same fetch:
+they were promised by `views/create-form`'s docstring and never passed, because the form
+renders in the shell on EVERY page render and a workspace-wide read there is exactly
+what FR-016b forbids — now they arrive on the open, with the pinned labels covering the
+gap (FR-016c). And the `＋ label` control now hands the caret to the field it reveals in
+BOTH places (ui-conventions §14); it hid its own trigger and left a keyboard user on
+`<body>`, which was a gap in the panel too.

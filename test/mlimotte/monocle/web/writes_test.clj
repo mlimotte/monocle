@@ -631,6 +631,74 @@
     (is (string/includes? ev "id=\"issue-panel\"")
         "but it IS opened in the panel, so the user can see what was made")))
 
+;; --- the DRAFT's labels: a set with no issue behind it yet -------------------
+
+(defn- draft-label!
+  [c ws qp signals]
+  (let [orig datastar/sse-response]
+    (with-redefs [datastar/sse-response (fn [req f] (orig d*-test/->sse-response req f))]
+      (->> (-> (writes/create-label-op c (post-req ws qp signals)) :body deref)
+           (string/join "\n")))))
+
+(defn- draft-labels-signals [applied pending]
+  {(:labels editors/create-signals) applied
+   (:label editors/create-signals)  pending})
+
+(deftest the-drafts-label-set-is-worked-out-on-the-server
+  ;; monocle-s5v / ui-conventions §11. Nothing is written — the issue does not
+  ;; exist yet — but the arithmetic is still the server's, so an add is a
+  ;; round-trip that hands back the whole set. bd is unspawnable here, which is
+  ;; how we know none of this went near the tracker.
+  (let [ws (temp-workspace!)
+        c  (ctx ws)]
+    (testing "an add appends, and the editor that fed it is spent"
+      (let [ev (draft-label! c ws {"op" "add"} (draft-labels-signals "polish" "needs review"))]
+        (is (string/includes? ev "\"nwlabels\":\"polish,needs review\""))
+        (is (string/includes? ev "\"nwlabel\":\"\""))
+        (is (string/includes? ev "\"nwlopen\":false"))
+        (is (string/includes? ev "id=\"new-issue\"") "and the chips re-render from it")
+        (is (string/includes? ev "needs review"))))
+    (testing "one the draft already carries is not added twice"
+      (let [ev (draft-label! c ws {"op" "add"} (draft-labels-signals "polish,zebra" "polish"))]
+        (is (string/includes? ev "\"nwlabels\":\"polish,zebra\""))))
+    (testing "a blank add is a no-op rather than an empty label"
+      (doseq [v ["" "   "]]
+        (let [ev (draft-label! c ws {"op" "add"} (draft-labels-signals "polish" v))]
+          (is (string/includes? ev "\"nwlabels\":\"polish\"") v))))
+    (testing "a remove takes its value from the chip's own query param, URL-decoded"
+      (let [ev (draft-label! c ws {"op" "remove" "label" "needs review"}
+                             (draft-labels-signals "polish,needs review" ""))]
+        (is (string/includes? ev "\"nwlabels\":\"polish\""))
+        (is (not (string/includes? ev "\"nwlopen\""))
+            "and closes no editor, because the chip never opened one")))
+    (testing "removing the last one empties the set rather than dropping the signal"
+      (let [ev (draft-label! c ws {"op" "remove" "label" "polish"}
+                             (draft-labels-signals "polish" ""))]
+        (is (string/includes? ev "\"nwlabels\":\"\""))))
+    (testing "and a workspace that went away under the draft re-renders nothing"
+      (let [ev (draft-label! (ctx) "/nonexistent/nope" {"op" "add"}
+                             (draft-labels-signals "" "polish"))]
+        (is (not (string/includes? ev "id=\"new-issue\"")))))))
+
+(deftest the-new-issue-form-fetches-itself-to-fill-in-its-suggestions
+  ;; FR-016b: the form is rendered in the shell on EVERY page render, so the
+  ;; workspace-wide read its two open sets need is paid here, on the open.
+  (let [ws   (temp-workspace!)
+        body (:body (writes/create-fragment (ctx ws) (get-req ws {})))]
+    (is (string/includes? body "id=\"new-issue\""))
+    (is (string/includes? body "＋ label")))
+  (testing "it renders the draft's labels as chips, which is what lets Cancel
+            be a pure signal clear"
+    (let [ws   (temp-workspace!)
+          body (:body (writes/create-fragment
+                       (ctx ws) (get-req ws {"datastar" (cheshire/generate-string
+                                                         (draft-labels-signals "polish" ""))})))]
+      (is (string/includes? body "label-pill"))
+      (is (string/includes? body "polish"))))
+  (testing "and an unwritable workspace gets no form at all (FR-007)"
+    (is (string/blank? (:body (writes/create-fragment
+                               (ctx) (get-req "/nonexistent/nope" {})))))))
+
 ;; --- US5: labels ------------------------------------------------------------
 
 (defn- label!

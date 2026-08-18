@@ -86,6 +86,27 @@
     :priority (map (fn [p] [p (str "P" p)]) client/priorities)
     nil))
 
+(defn- in-use-values
+  "{field -> the distinct values in use}, from ONE `bd list`. Only the open-set
+   fields have an answer; anything else maps to nil, and so does a read that
+   failed."
+  [bd dir fields]
+  (let [picks (into {} (keep (fn [f] (when-let [pick (case f
+                                                       :assignee (comp list :assignee)
+                                                       :labels   :labels
+                                                       nil)]
+                                       [f pick])))
+                    fields)]
+    (when (seq picks)
+      (let [res (client/list-issues bd dir)]
+        (when (:ok? res)
+          (let [issues (issue/parse-list (:out res))]
+            (update-vals picks #(->> (mapcat % issues)
+                                     (remove nil?)
+                                     distinct
+                                     sort
+                                     not-empty))))))))
+
 (defn- suggestions-for
   "The values already in use for an OPEN-set field (FR-016a/b).
 
@@ -106,20 +127,13 @@
    user action.
 
    nil on failure, and the editor stays usable without it (FR-016c): a
-   convenience must not become a precondition for editing."
+   convenience must not become a precondition for editing.
+
+   Several fields come out of ONE read (`in-use-values`): the new-issue form
+   offers assignee and label suggestions together, and two calls would shell
+   out twice for the same list."
   [bd dir field]
-  (when-let [pick (case field
-                    :assignee (comp list :assignee)
-                    :labels   :labels
-                    nil)]
-    (let [res (client/list-issues bd dir)]
-      (when (:ok? res)
-        (->> (issue/parse-list (:out res))
-             (mapcat pick)
-             (remove nil?)
-             distinct
-             sort
-             not-empty)))))
+  (get (in-use-values bd dir [field]) field))
 
 (defn- editor-control
   "The control for this field, with whatever that kind needs from outside — the
@@ -445,9 +459,22 @@
 ;; POST /issue/create — create in the active workspace (US4)
 ;; ---------------------------------------------------------------------------
 
+(defn- draft-labels
+  "The draft's label SET out of the signals payload. One comma-separated
+   string, because that is how bd takes them and how the form carries them;
+   this is the only place it is taken apart."
+  [signals]
+  (some->> (get signals (get editors/create-signals :labels))
+           str
+           (#(string/split % #","))
+           (map string/trim)
+           (remove string/blank?)
+           distinct
+           vec
+           not-empty))
+
 (defn- draft
-  "The new-issue draft out of the signals payload (data-model §5). Labels
-   arrive as one comma-separated string, which is also how bd takes them."
+  "The new-issue draft out of the signals payload (data-model §5)."
   [signals]
   (let [s #(some-> (get signals (get editors/create-signals %)) str)]
     {:title       (s :title)
@@ -455,24 +482,90 @@
      :priority    (s :priority)
      :description (s :description)
      :assignee    (s :assignee)
-     :labels      (some->> (s :labels)
-                           (#(string/split % #","))
-                           (map string/trim)
-                           (remove string/blank?)
-                           not-empty)}))
+     :labels      (draft-labels signals)}))
 
 (defn- create-form-for
-  "The form, with the vocabulary its choosers need. Rendered on failure too,
-   which is the point: every entered value is held in signals, so re-rendering
-   the form does not disturb them (FR-036)."
-  [ctx ws & [message]]
-  (let [bd (:beads/client ctx)]
+  "The form, with the vocabulary its choosers need and the draft's own labels
+   as chips. Rendered on failure too, which is the point: every entered value
+   is held in signals, so re-rendering the form does not disturb them (FR-036).
+
+   The two open-set reads are paid HERE and never on a page render (FR-016b):
+   every path that reaches this function is an explicit user action — opening
+   the form, opening its label editor, adding a label, or a create that
+   failed."
+  [ctx {:keys [ws pinned]} labels & [message]]
+  (let [dir  (:path ws)
+        sugg (in-use-values (:beads/client ctx) dir [:assignee :labels])]
     (editors/create-form
-     {:types      (client/types bd (:ui/state-store ctx) (:path ws))
-      :priorities client/priorities
-      :assignees  (suggestions-for bd (:path ws) :assignee)
-      :defaults   {:type "task" :priority "2"}
-      :message    message})))
+     {:types             (client/types (:beads/client ctx) (:ui/state-store ctx) dir)
+      :priorities        client/priorities
+      :assignees         (:assignee sugg)
+      :labels            labels
+      :label-suggestions (:labels sugg)
+      :pinned            pinned
+      :defaults          {:type "task" :priority "2"}
+      :message           message})))
+
+(defn create-fragment
+  "GET /issue/create — the form itself, re-rendered from the draft in the
+   signals. A read, so GET + html.
+
+   It exists for the same reason the panel's `label-editor` does: the form is
+   shown by a SIGNAL rather than by a round-trip, so without this route there
+   is no moment to pay the suggestion read on. It also re-renders the label
+   chips, which is what lets Cancel be a pure signal clear — the chips a
+   discarded draft left behind are replaced the next time the form opens."
+  [ctx req]
+  (let [{:keys [ws] :as resolved} (views/resolve-request ctx req)]
+    (datastar/html-fragment
+     (when (:reachable? ws)
+       (create-form-for ctx resolved (draft-labels (datastar/read-signals req)))))))
+
+(defn create-label-op
+  "POST /issue/create/label — add or remove ONE label on the DRAFT.
+
+   Nothing is written to the tracker: the issue does not exist yet. What this
+   is for is the arithmetic. A set-valued control never works the next value
+   out in the browser (ui-conventions §11), so the new list is computed here,
+   patched back as the one signal that holds it, and re-rendered as chips —
+   the same round-trip the panel makes, minus the write.
+
+   Adding is idempotent and blank adds nothing, so the only way to reach an
+   error state is a workspace that stopped being writable; there is no
+   message, because the form the response carries is the whole answer."
+  [ctx req]
+  (let [{:keys [ws] :as resolved} (views/resolve-request ctx req)
+        signals (datastar/read-signals req)
+        qp      (:query-params req)
+        remove? (= "remove" (get qp "op"))
+        current (draft-labels signals)
+        ;; `add` reads its value from the editor's pending signal; `remove`
+        ;; from the query string, which is where the chip's own value lives —
+        ;; the same asymmetry, for the same reason, as the panel's `label-op`
+        value   (string/trim (str (if remove?
+                                    (get qp "label")
+                                    (get signals (:label editors/create-signals)))))
+        next'   (cond
+                  (string/blank? value) current
+                  remove?               (not-empty (vec (remove #{value} current)))
+                  :else                 (vec (distinct (conj (vec current) value))))]
+    (datastar/sse-response
+     req
+     (fn [gen]
+       (datastar/patch!
+        gen
+        (->patch
+         {;; nothing to re-render when the workspace went away under the
+          ;; draft: the create itself refuses, and with a message
+          :element (when (:reachable? ws) (create-form-for ctx resolved next'))
+          ;; the label set is the server's to state; the add editor is spent
+          ;; (the remove control has none). Set to false/"" rather than
+          ;; REMOVED — `data-show` reads these signals, and removing one does
+          ;; not re-trigger the expression that depends on it.
+          :signals (cond-> {(:labels editors/create-signals) (string/join "," next')}
+                     (not remove?)
+                     (assoc (:label editors/create-signals) ""
+                            (:label-open editors/create-signals) false))}))))))
 
 (defn create-issue
   "POST /issue/create — create an issue in the ACTIVE workspace (FR-033).
@@ -496,17 +589,20 @@
         gen
         (->patch
          (cond
-           unknown-ws {:element (create-form-for ctx ws (str "Unknown workspace: " unknown-ws))}
-           (not ws)   {:element (create-form-for ctx ws "No workspace is selected.")}
+           unknown-ws {:element (create-form-for ctx resolved (:labels d)
+                                                 (str "Unknown workspace: " unknown-ws))}
+           (not ws)   {:element (create-form-for ctx resolved (:labels d)
+                                                 "No workspace is selected.")}
            (not (:reachable? ws))
-           {:element (create-form-for ctx ws
+           {:element (create-form-for ctx resolved (:labels d)
                                       (str "Workspace unreachable: " (:path ws)
                                            " — nothing was created."))}
 
            :else
            (let [res (client/create-issue! (:beads/client ctx) (:path ws) d)]
              (if (not= :written (:outcome res))
-               {:element (create-form-for ctx ws (or (:message res) "The create failed."))}
+               {:element (create-form-for ctx resolved (:labels d)
+                                          (or (:message res) "The create failed."))}
                (let [id     (:id (issue/parse-write (:out res)))
                      params (assoc (views/signal-params signals) :ws (:path ws) :issue id)
                      grid   (views/issue-grid ctx resolved params)
@@ -537,7 +633,9 @@
                                    (:title editors/create-signals) ""
                                    (:description editors/create-signals) ""
                                    (:assignee editors/create-signals) ""
-                                   (:labels editors/create-signals) ""})}))))))))))
+                                   (:labels editors/create-signals) ""
+                                   (:label editors/create-signals) ""
+                                   (:label-open editors/create-signals) false})}))))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; POST /issue/label — add or remove ONE label (US5)

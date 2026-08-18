@@ -553,6 +553,55 @@
     (is (< (string/index-of html "polish") (string/index-of html "zebra"))
         "and sorts ahead of the unpinned chips")))
 
+(deftest the-new-issue-form-takes-labels-through-the-panels-own-control
+  ;; monocle-s5v. The text box asked the user to remember what the workspace's
+  ;; labels are called and to spell them the same way twice; the panel already
+  ;; had the control that does not.
+  (let [html (render (editors/create-form
+                      {:types ["task"] :priorities ["2"]
+                       :labels ["polish" "zebra"]
+                       :label-suggestions ["zebra" "apple"]
+                       :pinned pinned
+                       :defaults {:type "task" :priority "2"}}))]
+    (is (not (string/includes? html "comma, separated")) "the free-text list is gone")
+    (is (string/includes? html "＋ label") "the panel's control, under its own name")
+    (is (string/includes? html "<datalist"))
+    (is (not (string/includes? html (str "data-bind=\"" (:labels editors/create-signals) "\"")))
+        "and nothing binds an input to the SET — the server owns it")
+    (testing "the draft's labels are chips, pinned first and colored"
+      (is (string/includes? html "--mc-pill-bg:#f5c542"))
+      (is (< (string/index-of html "polish") (string/index-of html "zebra"))))
+    (testing "a label already on the draft is not offered as an add"
+      (is (not (string/includes? html "<option value=\"zebra\"")))
+      (is (string/includes? html "<option value=\"apple\"")))
+    (testing "every change is a round-trip — the browser never works the set out
+              (ui-conventions §11)"
+      (is (string/includes? html "op=add"))
+      (is (string/includes? html "op=remove"))
+      (is (not (string/includes? html "split("))))
+    (testing "and dropping one from a draft costs a click, so it does not ask"
+      (is (not (string/includes? html "confirm(")))))
+  (testing "cancel discards the label editor along with the rest of the draft"
+    (let [html (render (editors/create-form {:types ["task"] :priorities ["2"]}))]
+      (is (string/includes? html (str "$" (:labels editors/create-signals) "=&apos;&apos;")))
+      (is (string/includes? html (str "$" (:label-open editors/create-signals) "=false")))))
+  (testing "with nothing on the draft the add control still stands alone (FR-040's shape)"
+    (let [html (render (editors/create-form {:types ["task"] :priorities ["2"]
+                                             :pinned pinned}))]
+      (is (not (string/includes? html "label-pills")) "no empty chip row")
+      (is (string/includes? html "＋ label"))
+      (is (string/includes? html "<option value=\"polish\"")
+          "and config alone suggests, with no read landed yet (FR-016c)"))))
+
+(deftest opening-the-new-issue-form-fetches-what-a-page-render-must-not-cost
+  ;; FR-016b: the assignee and label suggestions are a workspace-wide read, and
+  ;; the form is rendered in the SHELL on every page. The open is the explicit
+  ;; user action that pays for them — and the fetched copy re-renders the label
+  ;; chips, which is what lets Cancel be a pure signal clear.
+  (let [html (render (editors/create-control))]
+    (is (string/includes? html (str "$" (:open editors/create-signals) "=true")))
+    (is (string/includes? html "@get(") "and asks for the form behind it")))
+
 (deftest a-longform-editor-preserves-line-structure-without-forcing-a-scrollbar
   ;; monocle-n9e.8.1, measured against this tracker's real content: long-form
   ;; values are mostly single unbroken paragraphs (median ~450 chars, p90 ~700).

@@ -943,16 +943,21 @@ Ready is open-only, so the status filter does not apply while it is on.")
    either would be destroyed by its own success.
 
    Nothing is rendered when the workspace cannot be written to (FR-007). The
-   type vocabulary comes from the tracker, like every other chooser; the
-   assignee suggestions are read here because this form is itself the explicit
-   user action FR-016b pays the read on."
-  [ctx {:keys [ws]}]
+   type vocabulary comes from the tracker, like every other chooser — it is
+   cached per workspace, so it costs a page render nothing.
+
+   The OPEN-set suggestions (assignees, labels) are deliberately absent: this
+   runs on every page render, and FR-016b pays a workspace-wide read on an
+   explicit user action instead. `writes/create-fragment` fills them in when
+   the form is opened, and the configured pinned labels are offered meanwhile
+   (FR-016c)."
+  [ctx {:keys [ws pinned]}]
   (when (:reachable? ws)
-    (let [bd (:beads/client ctx)]
-      (editors/create-form
-       {:types      (client/types bd (:ui/state-store ctx) (:path ws))
-        :priorities client/priorities
-        :defaults   {:type "task" :priority "2"}}))))
+    (editors/create-form
+     {:types      (client/types (:beads/client ctx) (:ui/state-store ctx) (:path ws))
+      :priorities client/priorities
+      :pinned     pinned
+      :defaults   {:type "task" :priority "2"}})))
 
 (defn list-page
   "GET / — the full list page: nav + shell owning the view-state signals, with

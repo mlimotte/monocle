@@ -723,11 +723,108 @@
        "Cancel"]]
      (when message [:p.field-message.field-message-invalid message])]))
 
+(defn- label-chip
+  "One label with its remove affordance (FR-037). `remove-js` is what the ×
+   runs for THIS label; nil renders a chip with no remove control at all."
+  [idx label remove-js]
+  (labels/pill
+   idx label
+   (when remove-js
+     [:button.label-remove
+      {:type "button"
+       :title (str "Remove label " label)
+       :aria-label (str "Remove label " label)
+       "data-indicator:fetching" ""
+       "data-on:click" remove-js}
+      "×"])))
+
+(defn- label-control
+  "The chips and the ONE add control behind `＋ label` — the panel's label
+   block and the new-issue form's Labels field are both this (monocle-s5v:
+   \"just like ＋ label on the detail pane\" is the requirement, so it is one
+   renderer rather than two that merely look alike today).
+
+   The caller supplies the JavaScript, because that is the whole of what
+   differs: which signals the editor uses, and what the ＋ / ✓ / × fetch. The
+   panel writes to the tracker and asks before a remove; the create form is
+   moving values around a draft and does not.
+
+   One control takes the add, not two: a `<datalist>`-backed text field offers
+   the labels that exist AND accepts one that does not, so a second grouped
+   `<select>` beside it only ever repeated its own suggestions. The cost is the
+   datalist's — it has no `<optgroup>`, so pinned labels lead the list instead
+   of sitting under a heading."
+  [{:keys [applied pinned suggestions editable? open pending list-id input-id
+           open-js commit-js remove-js]}]
+  (let [idx  (labels/by-name pinned)
+        ;; a label already applied is not an add — it drops out of the
+        ;; suggestions
+        sugg (labels/suggestion-values pinned suggestions applied)]
+    (list
+     (when (seq applied)
+       [:span.label-pills
+        (for [l (labels/ordered pinned applied)]
+          (label-chip idx l (when editable? (remove-js l))))])
+     (when editable?
+       (list
+        [:button.label-add
+         {:type "button" :title "Add a label"
+          :data-show (str "!$" open)
+          "data-indicator:fetching" ""
+          ;; The signal opens the editor at once; the GET fills in the
+          ;; suggestions behind it. FR-016b pays that read on the explicit
+          ;; user action and nowhere else — a render must not cost a
+          ;; workspace-wide read, and FR-016c means the editor works either
+          ;; way if it never arrives.
+          ;;
+          ;; The caret follows the reveal (ui-conventions §14): this control
+          ;; HIDES ITSELF, so without the hand-over a keyboard user is left on
+          ;; `<body>` and has to tab forward to the box they just asked for.
+          ;; One frame late, because focusing a `display:none` element fails
+          ;; silently. The id is server-generated, so no request value reaches
+          ;; the expression.
+          "data-on:click" (str open-js ";requestAnimationFrame(()=>"
+                               "document.getElementById('" input-id "')?.focus())")}
+         "＋ label"]
+        [:span.label-editor {:data-show (str "$" open)}
+         ;; pick one that exists (the datalist) or type one that does not —
+         ;; one field does both
+         [:input.field-input
+          (cond-> {:id input-id :type "text" :data-bind pending
+                   :autocomplete "off" :placeholder "label"
+                   ;; single-line, so pasted multi-line text collapses on
+                   ;; arrival exactly as it does in a field editor (FR-016g)
+                   "data-on:input" (str collapse-js "$" pending "=evt.target.value;")
+                   "data-on:keydown"
+                   (str "if(evt.key==='Enter'){evt.preventDefault();"
+                        "if(($" pending "||'').trim()){" commit-js "}}"
+                        "else if(evt.key==='Escape'){evt.preventDefault();"
+                        "$" open "=false;$" pending "=''}")}
+            (seq sugg) (assoc :list list-id))]
+         (when (seq sugg)
+           (into [:datalist {:id list-id}] (for [s sugg] [:option {:value s}])))
+         [:span.field-actions
+          [:button.field-commit
+           {:type "button" "data-indicator:fetching" ""
+            "data-attr:disabled" (str "!($" pending "||'').trim()")
+            "data-on:click" commit-js} "✓"]
+          [:button.field-cancel
+           {:type "button"
+            "data-on:click" (str "$" open "=false;$" pending "=''")} "✕"]]])))))
+
 ;; ---------------------------------------------------------------------------
 ;; Creating — the new-issue form (US4)
 ;; ---------------------------------------------------------------------------
 
 (def create-route "/issue/create")
+
+(def create-label-route
+  "The draft's OWN label endpoint. A label added before the issue exists is
+   not a tracker write, but the set arithmetic is still the server's
+   (ui-conventions §11: the client moves a value, it never works the next one
+   out) — so add and remove are a round-trip that recomputes the draft's label
+   list and re-renders the form from it."
+  "/issue/create/label")
 
 (def create-signals
   "The new-issue draft (data-model §5). Fixed names, not per-issue ones: there
@@ -743,17 +840,39 @@
    :priority    "nwpriority"
    :description "nwdescription"
    :assignee    "nwassignee"
-   :labels      "nwlabels"})
+   ;; the label SET, as the comma-separated string bd takes. Nothing binds an
+   ;; input to it: the server owns its arithmetic and the chips are rendered
+   ;; from it (ui-conventions §11), so the two below are the editor that
+   ;; feeds it — a pending value and whether it is open, exactly as the panel's
+   ;; add-label editor has.
+   :labels      "nwlabels"
+   :label       "nwlabel"
+   :label-open  "nwlopen"})
 
 (def create-element-id "new-issue")
 
+(defn- create-url
+  "One of the create form's endpoints as a JS expression, with the workspace
+   read from the SIGNAL rather than stamped in at render time: the form lives
+   in the shell and outlives every grid fetch, so it must ask for the workspace
+   that is selected now."
+  [route & [q]]
+  (str "'" route "?" (when q (str q "&")) "ws='+encodeURIComponent($gws||'')"))
+
 (defn create-control
   "The create control, immediately left of the workspace selector (FR-031).
-   Offered only when the active workspace can actually be written to (FR-007)."
+   Offered only when the active workspace can actually be written to (FR-007).
+
+   Opens the form on the signal AND fetches it: the suggestion reads FR-016b
+   pays on an explicit user action happen here, not on every page render, and
+   the fetched copy re-renders the label chips from the draft — which is what
+   makes Cancel, whose job is purely to clear signals, honest."
   []
   [:button.create-control
    {:type "button" :title "Create an issue in this workspace"
-    "data-on:click" (str "$" (:open create-signals) "=true")}
+    "data-indicator:fetching" ""
+    "data-on:click" (str "$" (:open create-signals) "=true;"
+                         "@get(" (create-url create-route) ")")}
    "＋ New issue"])
 
 (defn- create-field
@@ -785,6 +904,43 @@
         (when (seq suggestions)
           (into [:datalist {:id list-id}] (for [s suggestions] [:option {:value s}]))))))])
 
+(defn- create-labels-field
+  "The draft's labels — the panel's ＋ label control, on a set with no issue
+   behind it yet (monocle-s5v). A text box asked the user to remember what the
+   workspace's labels are called and to spell them the same way twice; this
+   offers them, and still takes one that does not exist.
+
+   The set lives in ONE signal as the comma-separated string bd takes, and the
+   chips are rendered from it by the server — which is also what computes it,
+   because a draft is still a set-valued control (ui-conventions §11: the
+   client moves a value, it never works the next one out).
+
+   The × asks nothing. The panel's does, and the difference is the point:
+   removing a label from an issue writes to the tracker, while dropping one
+   from a draft loses a click."
+  [{:keys [labels pinned label-suggestions]}]
+  (let [{:keys [label label-open]} create-signals
+        input-id (str "nw-" label)]
+    [:div.create-field
+     [:label {:for input-id} "Labels"]
+     [:div.create-labels
+      (label-control
+       {:applied     labels
+        :pinned      pinned
+        :suggestions label-suggestions
+        :editable?   true
+        :open        label-open
+        :pending     label
+        :input-id    input-id
+        :list-id     (str "nwsug-" label)
+        :open-js     (str "$" label-open "=true;@get(" (create-url create-route) ")")
+        :commit-js   (str "@post(" (create-url create-label-route "op=add") ")")
+        :remove-js   (fn [l]
+                       (str "@post("
+                            (create-url create-label-route
+                                        (str "op=remove&label=" (enc l)))
+                            ")"))})]]))
+
 (defn create-form
   "The new-issue form (FR-032). Always rendered, shown by a signal, so it is a
    stable morph target a FAILED create can patch with every entered value still
@@ -796,8 +952,9 @@
 
    `defaults` preselects the tracker's own (`bd create` documents --type task
    and --priority 2)."
-  [{:keys [types priorities assignees defaults message]}]
-  (let [{:keys [open title type priority description assignee labels]} create-signals]
+  [{:keys [types priorities assignees defaults message] :as opts}]
+  (let [{:keys [open title type priority description assignee labels
+                label label-open]} create-signals]
     [:div {:id create-element-id :class "create-form" :data-show (str "$" open)
            ;; The tracker's defaults are seeded on the ROOT, before the
            ;; controls exist. Datastar processes attributes in document order:
@@ -808,8 +965,14 @@
            ;; what the user typed (FR-036).
            :data-signals__ifmissing
            (cheshire/generate-string
-            {type     (str (:type defaults))
-             priority (str (:priority defaults))})}
+            {type       (str (:type defaults))
+             priority   (str (:priority defaults))
+             ;; the label set and its editor: nothing binds an input to them,
+             ;; so without a seed the first expression to read one would be
+             ;; reading a signal that does not exist
+             labels     ""
+             label      ""
+             label-open false})}
      [:h4 "New issue"]
      (create-field "Title" title {:placeholder "What needs doing?"})
      [:div.create-row
@@ -819,7 +982,7 @@
                     {:options  (map (fn [p] [p (str "P" p)]) priorities)
                      :selected (:priority defaults)})]
      (create-field "Assignee" assignee {:suggestions assignees})
-     (create-field "Labels" labels {:placeholder "comma, separated"})
+     (create-labels-field opts)
      (create-field "Description" description {:type :longform})
      (when message [:p.field-message.field-message-invalid message])
      [:div.dialog-actions
@@ -828,12 +991,13 @@
         ;; cancel DISCARDS the draft (FR-036's counterpart): it is not a
         ;; pending edit that gets submitted later
         "data-on:click" (str "$" open "=false;$" title "='';$" description "='';"
-                             "$" assignee "='';$" labels "='';")}
+                             "$" assignee "='';$" labels "='';"
+                             "$" label "='';$" label-open "=false;")}
        "Cancel"]
       [:button.create-submit
        {:type "button" "data-indicator:fetching" ""
         "data-attr:disabled" (str "!($" title "||'').trim()")
-        "data-on:click" (str "@post('" create-route "?ws='+encodeURIComponent($gws||''))")}
+        "data-on:click" (str "@post(" (create-url create-route) ")")}
        "Create"]]]))
 
 ;; ---------------------------------------------------------------------------
@@ -866,92 +1030,39 @@
        ;; happens to parse today.
        (when label (str "&label=" (enc label)))))
 
-(defn- label-chip
-  "One label with its remove affordance (FR-037). Removal asks first, and the
-   confirmation NAMES the label (FR-038) — the only destructive action in this
-   feature. The name reaches the expression through cheshire, never raw: it is
-   stored text going into JavaScript (Principle VI)."
-  [idx target label editable?]
-  (labels/pill
-   idx label
-   (when editable?
-     [:button.label-remove
-      {:type "button"
-       :title (str "Remove label " label)
-       :aria-label (str "Remove label " label)
-       "data-indicator:fetching" ""
-       "data-on:click"
-       (str "if(confirm('Remove the label '+" (cheshire/generate-string label)
-            "+' from this issue?')){@post('" (label-url target :remove label) "')}")}
-      "×"])))
-
 (defn label-block
   "The label area (FR-040/FR-045). Always offers the add affordance — an
    unlabelled issue must be labellable — and shows no empty artifact when the
    last label is gone.
 
-   Adding takes no confirmation while removing does. The asymmetry is
-   deliberate: only one of the two loses information, and the remove
-   affordance sits right beside the result of the add.
-
-   One control takes the add, not two: a `<datalist>`-backed text field offers
-   the labels that exist AND accepts one that does not, so a second grouped
-   `<select>` beside it only ever repeated its own suggestions. The cost is the
-   datalist's — it has no `<optgroup>`, so pinned labels lead the list instead
-   of sitting under a heading.
+   The control itself is `label-control`, shared with the new-issue form. What
+   this adds is the tracker: the morph target the write patches, and the
+   confirmation a REMOVE asks for. Adding takes none — only one of the two
+   loses information, and the remove affordance sits right beside the result of
+   the add (FR-038; the label reaches the expression through cheshire, never
+   raw, because it is stored text going into JavaScript — Principle VI).
 
    `:pinned` is the configured significant-label list (web/labels): it colors
    the chips and leads the datalist."
   [{:keys [id] :as target} applied {:keys [editable? suggestions message pinned]}]
-  (let [pending (label-add-signal id)
-        open?   (label-open-signal id)
-        list-id (str "lsug-" (hex-id id))
-        idx     (labels/by-name pinned)
-        ;; a label the issue already has is not an add — it drops out of the
-        ;; suggestions
-        sugg    (labels/suggestion-values pinned suggestions applied)]
+  (let [open? (label-open-signal id)]
     [:div {:id (labels-element-id id) :class "panel-labels"}
-     (when (seq applied)
-       [:span.label-pills
-        (for [l (labels/ordered pinned applied)] (label-chip idx target l editable?))])
-     (when editable?
-       (list
-        [:button.label-add
-         {:type "button" :title "Add a label"
-          :data-show (str "!$" open?)
-          "data-indicator:fetching" ""
-          ;; The signal opens the editor at once; the GET fills in the
-          ;; suggestions behind it. FR-016b pays that read on the explicit
-          ;; user action and nowhere else — a panel render must not cost a
-          ;; workspace-wide read, and FR-016c means the editor works either
-          ;; way if it never arrives.
-          "data-on:click" (str "$" open? "=true;@get('" (label-url target :add) "')")}
-         "＋ label"]
-        [:span.label-editor {:data-show (str "$" open?)}
-         ;; pick one that exists (the datalist) or type one that does not —
-         ;; one field does both
-         [:input.field-input
-          (cond-> {:type "text" :data-bind pending :autocomplete "off"
-                   :placeholder "label"
-                   ;; single-line, so pasted multi-line text collapses on
-                   ;; arrival exactly as it does in a field editor (FR-016g)
-                   "data-on:input" (str collapse-js "$" pending "=evt.target.value;")
-                   "data-on:keydown"
-                   (str "if(evt.key==='Enter'){evt.preventDefault();"
-                        "if(($" pending "||'').trim()){@post('" (label-url target :add) "')}}"
-                        "else if(evt.key==='Escape'){evt.preventDefault();"
-                        "$" open? "=false;$" pending "=''}")}
-            (seq sugg) (assoc :list list-id))]
-         (when (seq sugg)
-           (into [:datalist {:id list-id}] (for [s sugg] [:option {:value s}])))
-         [:span.field-actions
-          [:button.field-commit
-           {:type "button" "data-indicator:fetching" ""
-            "data-attr:disabled" (str "!($" pending "||'').trim()")
-            "data-on:click" (str "@post('" (label-url target :add) "')")} "✓"]
-          [:button.field-cancel
-           {:type "button"
-            "data-on:click" (str "$" open? "=false;$" pending "=''")} "✕"]]]))
+     (label-control
+      {:applied     applied
+       :pinned      pinned
+       :suggestions suggestions
+       :editable?   editable?
+       :open        open?
+       :pending     (label-add-signal id)
+       :input-id    (str "lbl-" (hex-id id))
+       :list-id     (str "lsug-" (hex-id id))
+       :open-js     (str "$" open? "=true;@get('" (label-url target :add) "')")
+       :commit-js   (str "@post('" (label-url target :add) "')")
+       :remove-js   (fn [label]
+                      (str "if(confirm('Remove the label '+"
+                           (cheshire/generate-string label)
+                           "+' from this issue?')){@post('"
+                           (label-url target :remove label) "')}"))})
      (when message [:p.field-message.field-message-invalid message])]))
 
 ;; ---------------------------------------------------------------------------

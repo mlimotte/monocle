@@ -484,6 +484,22 @@ the drag on `lostpointercapture`, not only `pointerup`: a pointer lost to a wind
 otherwise leaves the drag flag set and the handle resizing on hover. Give it arrow keys
 and `role="separator"`; a control only a mouse can reach is not a control.
 
+### A draft is still a set, and the round-trip is still the server's
+
+Added 2026-08-18 (the new-issue form's labels). The rule above does not soften when
+there is nothing to write to. A set being assembled *before* the record exists — the
+labels on the new-issue form — is computed the same way: the client posts the value it
+was handed, the server recomputes the whole set, and the response carries both the new
+set (one signal) and the chips rendered from it. The temptation is stronger here
+precisely because no write is involved and `$labels.split(',')` in the attribute looks
+free; what it costs is a second implementation of the set's meaning, in the one place no
+test reaches.
+
+The corollary is that a control which discards such a draft **by clearing signals alone**
+leaves the server-rendered chips behind. That is only honest if the surface re-renders
+before it is seen again: the new-issue form is fetched when it opens, so a cancelled
+draft's chips are replaced by the empty set on the way in.
+
 ## 12. Values a user's config makes significant
 
 Added 2026-08-16 (pinned labels). §§1–11 assume every value of a dimension is

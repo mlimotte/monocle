@@ -503,12 +503,21 @@ input.grid-filter-q,
 
 /* ── label add / remove ───────────────────────────────────────────────────── */
 /* Adding takes no confirmation; removing does. Only one of the two loses
-   information, and the remove affordance sits beside the result of the add. */
-.panel-labels {
+   information, and the remove affordance sits beside the result of the add.
+   The same control serves the panel and the new-issue form's Labels field
+   (monocle-s5v), so the row is one rule with two homes. */
+.panel-labels,
+.create-labels {
   display: flex;
   align-items: center;
   gap: var(--mc-gap-xs);
   flex-wrap: wrap;
+}
+
+/* .create-field stacks its caption above its control; the chips and the add
+   field are that control, so they get their own row inside it. */
+.create-labels {
+  min-height: var(--mc-create-labels-min-h);
 }
 
 .label-pill .label-remove {

@@ -75,7 +75,12 @@
          ["/issue/comment" {:conflicting true
                             :post {:handler (fn [req] (#'writes/comment-add ctx req))}}]
          ["/issue/create" {:conflicting true
+                           :get  {:handler (fn [req] (#'writes/create-fragment ctx req))}
                            :post {:handler (fn [req] (#'writes/create-issue ctx req))}}]
+         ;; the DRAFT's labels: a set the server computes before the issue it
+         ;; belongs to exists (ui-conventions §11)
+         ["/issue/create/label"
+          {:post {:handler (fn [req] (#'writes/create-label-op ctx req))}}]
          ["/issue/close" {:conflicting true
                           :post {:handler (fn [req] (#'writes/close-issue ctx req))}}]
          ["/issue/:id" {:conflicting true

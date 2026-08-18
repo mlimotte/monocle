@@ -199,6 +199,9 @@
   --mc-create-form-w: 34rem;
   --mc-create-form-pad: 0.8rem;
   --mc-create-form-gap: 0.6rem;
+  /* the Labels row keeps its height whether it holds chips or only the add
+     control, so the form does not jump as labels go on and come off */
+  --mc-create-labels-min-h: 1.6rem;
 
   /* label add/remove (002 US5) */
   --mc-label-remove-fg: var(--mc-muted-fg);
