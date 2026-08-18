@@ -1024,3 +1024,37 @@ what FR-016b forbids — now they arrive on the open, with the pinned labels cov
 gap (FR-016c). And the `＋ label` control now hands the caret to the field it reveals in
 BOTH places (ui-conventions §14); it hid its own trigger and left a keyboard user on
 `<body>`, which was a gap in the panel too.
+
+## 2026-08-18 — An edge type is named from the end you are standing on
+
+**Decision.** `issue-panel/relation-kind` translates bd's `dependency_type` through a
+per-direction table before it reaches the `rel-kind` column: `blocks` prints as
+`blocked by` under **Dependencies** and `blocks` under **Dependents**, `parent-child` as
+`child of` / `parent of`, and so on. A type the table does not carry keeps bd's own
+spelling on both sides. A relative whose `status` is `closed` renders its id struck
+through (`.rel-closed`).
+
+**Why.** bd stores ONE directed edge per pair and hands the same `dependency_type` to
+both ends of it, so printing the raw value made every row of both tables start with the
+word `blocks` — including the Dependencies rows, where the relative is the one doing the
+blocking. Half a sentence read as a whole one, and it was backwards half the time. Every
+row now reads `<this issue> <kind> <that issue>`, which is the only reading under which
+the column carries information. The strikethrough is the second half of the same
+complaint: `Dependencies` is scanned to find out what is still in the way, and a list of
+five blockers where four are done should answer that at a glance rather than by reading
+five status words.
+
+The directions are bd's, not invented here: `bd dep add A B --type=T` records "A depends
+on B", so B lands in A's `dependencies`; `bd show --long` prints an issue's PARENT among
+its DEPENDS ON edges (verified against bd 1.0.3, 2026-08-18), and `bd dep list
+--direction=up -t tracks` is documented as "show what tracks <id>".
+
+**Cost.** The table is a second vocabulary for something bd already names, and it will
+drift: bd 1.0.3 offers ten edge types and Monocle can vouch for the grammar of three.
+The fallback is the mitigation — an unknown type shows bd's word unchanged rather than a
+guessed inverse — but it means the column is silently inconsistent, some rows in
+Monocle's English and some in bd's. Deriving the inverse mechanically (prefixing "not"
+or suffixing "-by") was rejected: `discovered-from` inverts to `led to`, which no rule
+produces. And the strikethrough now overlaps the `status` column, which still spells
+`closed` next to it; the column stays because `open`, `in_progress` and `blocked` are
+three states the strikethrough cannot distinguish.

@@ -87,7 +87,7 @@
     (is (not (string/includes? html "<li class=\"panel-relation\""))
         "the <ul> shape is gone")
     (is (string/includes? html "rel-kind") "this list has a relationship to show")
-    (is (string/includes? html "blocks"))
+    (is (string/includes? html "blocked by"))
     (is (string/includes? html "Blocker") "id, status and title all present")
     (is (string/includes? html "closed"))))
 
@@ -97,6 +97,37 @@
     (is (string/includes? html "mc-3"))
     (is (not (string/includes? html "rel-kind"))
         "an all-blank column is a column of noise")))
+
+(deftest one-edge-type-reads-differently-from-each-end
+  ;; bd reports the same `dependency_type` to both ends of one edge, so the raw
+  ;; value said "blocks" under Dependencies, where the relative is the blocker.
+  (testing "the table names each type from this issue's side"
+    (is (= "blocked by" (panel/relation-kind :dependencies "blocks")))
+    (is (= "blocks" (panel/relation-kind :dependents "blocks")))
+    (is (= "child of" (panel/relation-kind :dependencies "parent-child")))
+    (is (= "parent of" (panel/relation-kind :dependents "parent-child"))))
+  (testing "an unknown type keeps bd's spelling rather than a guessed inverse"
+    (is (= "until" (panel/relation-kind :dependencies "until")))
+    (is (= "until" (panel/relation-kind :dependents "until")))
+    (is (nil? (panel/relation-kind :dependents nil))))
+  (testing "and each list renders its own end"
+    (let [html (render (panel/render
+                        {:ws ws :query "?page=1" :comments []
+                         :issue (assoc an-issue
+                                       :dependencies [{:id "mc-2" :title "Blocker"
+                                                       :status "open" :relation "blocks"}]
+                                       :dependents [{:id "mc-3" :title "Follower"
+                                                     :status "open" :relation "blocks"}])}))]
+      (is (string/includes? html "blocked by"))
+      (is (re-find #"<td class=\"rel-kind\">blocks</td>" html)))))
+
+(deftest a-closed-relative-is-struck-through
+  ;; a blocker that is already done is not what holds this issue up, and the
+  ;; status word alone is read rather than skipped
+  (let [html (panel-html)]
+    (is (string/includes? html "rel-id rel-closed") "mc-3 is closed")
+    (is (= 1 (count (re-seq #"rel-closed" html)))
+        "and mc-2, which is open, is not")))
 
 ;; ── comments ────────────────────────────────────────────────────────────────
 

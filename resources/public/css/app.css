@@ -1209,6 +1209,14 @@ button.tree-toggle:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* a closed relative is struck through, and the anchor is named explicitly
+   because a link carries its own text-decoration and would otherwise keep only
+   the underline */
+.relation-table .rel-closed,
+.relation-table .rel-closed a {
+  text-decoration: line-through;
+}
+
 /* ── copy the issue id (Option+click a row, or this control) ──────────────── */
 .copy-id {
   width: auto;

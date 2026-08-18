@@ -151,15 +151,58 @@
         open-js (assoc "data-on:click" (open-js id)))
    id])
 
+(def ^:private relation-labels
+  "bd edge type → [what to call it on a DEPENDENCIES row, on a DEPENDENTS row].
+
+   bd stores one directed edge per pair and reports the SAME `dependency_type`
+   to both ends of it, so the raw value is only half a sentence: a `blocks`
+   edge printed verbatim says \"blocks\" under Dependencies, where the relative
+   is the one doing the blocking. Every row here reads `<this issue> <kind>
+   <that issue>`, which is the only way the column means anything.
+
+   The direction is bd's own: `bd dep add A B --type=T` records \"A depends on
+   B\", so B lands in A's `dependencies` and A in B's `dependents`. Verified
+   for `blocks` and `parent-child` against bd 1.0.3 (2026-08-18) — `bd show`
+   prints the parent of an issue under its DEPENDS ON edges — and for `tracks`
+   from `bd dep list --direction=up -t tracks` (\"show what tracks <id>\").
+
+   An edge type absent from this table keeps bd's spelling on both sides: a
+   wrong inverse is worse than an ambiguous one, and bd adds types faster than
+   a viewer can guess at their grammar."
+  {"blocks"          ["blocked by" "blocks"]
+   "parent-child"    ["child of" "parent of"]
+   "tracks"          ["tracks" "tracked by"]
+   "discovered-from" ["discovered from" "led to"]
+   "caused-by"       ["caused by" "caused"]
+   "validates"       ["validates" "validated by"]
+   "supersedes"      ["supersedes" "superseded by"]
+   ;; symmetric — `bd dep relate` writes both directions
+   "related"         ["related to" "related to"]
+   "relates-to"      ["related to" "related to"]})
+
+(defn relation-kind
+  "An edge type as seen from `dir` (`:dependencies` or `:dependents`), falling
+   back to bd's own spelling for a type this does not know."
+  [dir relation]
+  (when relation
+    (get-in relation-labels
+            [relation (if (= dir :dependents) 1 0)]
+            relation)))
+
 (defn- relation-row
   "One relative as a table row: id + title + relationship only (FR-031). A
    relative bd could not resolve (no title) renders as a raw id with no link.
    The relationship column is dropped entirely when no relative in the list
-   has one — an all-blank column is a column of noise."
-  [ws open-js kind? {:keys [id title status relation]}]
+   has one — an all-blank column is a column of noise.
+
+   A closed relative keeps its row but wears its id struck through: a blocker
+   that is already done is not the thing holding this issue up, and the status
+   column alone makes that a word to read rather than a shape to skip."
+  [ws open-js dir kind? {:keys [id title status relation]}]
   [:tr.panel-relation
-   (when kind? [:td.rel-kind (or relation "")])
-   [:td.rel-id (if title (issue-link ws open-js id) [:span id])]
+   (when kind? [:td.rel-kind (or (relation-kind dir relation) "")])
+   [:td.rel-id {:class (when (= "closed" status) "rel-closed")}
+    (if title (issue-link ws open-js id) [:span id])]
    [:td.rel-status (or status "")]
    [:td.rel-title (or title "")]])
 
@@ -167,14 +210,17 @@
   "Dependencies / Dependents as a dense hairline table. These are scanned for
    an id, not read as prose, so the list is a table with no chrome: no header
    row (four self-evident columns), no borders except a faint rule between
-   rows, and the id column sized to its content."
-  [ws open-js label rels]
+   rows, and the id column sized to its content.
+
+   `dir` is which end of the edge this list is, and it is the whole reason the
+   kind column can be trusted — see `relation-labels`."
+  [ws open-js dir label rels]
   (when (seq rels)
     (let [kind? (boolean (some :relation rels))]
       [:section.panel-relations
        [:h4 label]
        [:table.relation-table
-        [:tbody (map #(relation-row ws open-js kind? %) rels)]]])))
+        [:tbody (map #(relation-row ws open-js dir kind? %) rels)]]])))
 
 ;; ---------------------------------------------------------------------------
 ;; Comments — an append-only log (ui-conventions.md §14)
@@ -448,9 +494,9 @@
            (editable-longform ed :acceptance acceptance)
            (editable-longform ed :notes notes))
      (when-not (hidden :dependencies)
-       (relation-list ws open-js "Dependencies" dependencies))
+       (relation-list ws open-js :dependencies "Dependencies" dependencies))
      (when-not (hidden :dependents)
-       (relation-list ws open-js "Dependents" dependents))
+       (relation-list ws open-js :dependents "Dependents" dependents))
      ;; Last, and rendered even with nothing in it when the workspace can be
      ;; written to: an issue with no comments must still be commentable, the
      ;; same reason the label block is always there. Read-only and empty, it
