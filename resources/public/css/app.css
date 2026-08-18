@@ -462,14 +462,30 @@ input.grid-filter-q,
   cursor: pointer;
 }
 
+/* Pinned under the nav at the ＋ control's own edge, NOT a box in the shell's
+   flow. The bar is sticky because the way to make an issue is not something to
+   scroll back for (.top-nav), but the form it opened stayed in the flow and
+   scrolled away with the page: pressed from anywhere below the fold, it was
+   revealed above the viewport, so the busy indicator flashed and nothing else
+   appeared to happen. Fixed positioning keeps the element exactly where the DOM
+   has it, so the morph target and a failed create's re-render (FR-036) are
+   untouched — rung (c) of the ladder, no JS to scroll or to open a dialog.
+
+   --mc-pop-z, like the other two overlays: it covers the page it floats over.
+   Its top clears the nav rather than out-stacking it, so the two never meet. */
 .create-form {
+  position: fixed;
+  top: var(--mc-create-form-top);
+  right: var(--mc-gap-sm);
+  z-index: var(--mc-pop-z);
+  max-height: var(--mc-create-form-max-h);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--mc-create-form-gap);
   width: var(--mc-create-form-w);
   max-width: var(--mc-dialog-max-w);
   padding: var(--mc-create-form-pad);
-  margin-bottom: var(--mc-gap-sm);
   background: var(--mc-surface-bg);
   border: var(--mc-hairline) solid var(--mc-line);
   border-radius: var(--mc-radius);

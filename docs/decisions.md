@@ -1058,3 +1058,37 @@ or suffixing "-by") was rejected: `discovered-from` inverts to `led to`, which n
 produces. And the strikethrough now overlaps the `status` column, which still spells
 `closed` next to it; the column stays because `open`, `in_progress` and `blocked` are
 three states the strikethrough cannot distinguish.
+
+## 2026-08-18 — The new-issue form is pinned under the nav, not left in the flow
+
+**Decision.** `.create-form` is `position: fixed`, held at `--mc-create-form-top`
+(`--mc-nav-h` + the gap the bar reserves below itself) against the right edge, at
+`--mc-pop-z` alongside the busy indicator and the copy toast. It keeps a
+`--mc-create-form-max-h` of the viewport minus those same offsets, with `overflow-y:
+auto`, so a short window scrolls the form rather than cutting Create off the bottom.
+Nothing moved in the DOM and no JS was added.
+
+**Why.** The ＋ control is pinned in the nav precisely because making an issue is not
+something to scroll back for — but the form it opened stayed in the shell's normal flow
+between `#notice` and the split, and scrolled away with the page. Pressed from anywhere
+below the fold it was revealed *above* the viewport: the busy indicator flashed for the
+suggestion read and nothing else appeared to happen, which reads as a broken button
+rather than as a form somewhere off-screen. Reported that way.
+
+Fixed positioning is rung (c) of the ladder and the whole fix fits there. It also leaves
+every invariant the form depends on alone: the element stays where the page render put
+it, so `#new-issue` is still a stable morph target and a failed create still patches it
+with every entered value in place (FR-036), and `data-show` is still the only thing that
+opens and closes it.
+
+**Cost.** The form now floats over the grid instead of displacing it, so the rows behind
+it are covered while it is open — acceptable, since it is anchored to the control that
+opened it and Cancel is one click. It also has no backdrop, no focus trap and no Esc: a
+click outside does not dismiss it, and the only way out is Cancel.
+
+Two alternatives were rejected. A native `<dialog>` + `showModal()` buys Esc and the
+focus trap, but it costs JS glue in both directions (§6) and puts the open state in DOM
+state the server does not own — a failed create patches the form, and the dialog's
+openness would have to survive a morph that `data-show` handles for free. Scrolling the
+page to the form on open was cheaper still (one expression on the existing handler) but
+yanks the user away from the row they were looking at, and Cancel cannot put them back.

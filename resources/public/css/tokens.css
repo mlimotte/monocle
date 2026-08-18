@@ -199,6 +199,12 @@
   --mc-create-form-w: 34rem;
   --mc-create-form-pad: 0.8rem;
   --mc-create-form-gap: 0.6rem;
+  /* The form is pinned under the nav rather than left in the shell's flow, so
+     both of these are measured from --mc-nav-h, exactly as the panel's offsets
+     are. The top clears the bar and the gap the bar reserves below itself; the
+     max height keeps a short window from cutting Create off the bottom. */
+  --mc-create-form-top: calc(var(--mc-nav-h) + var(--mc-gap-sm));
+  --mc-create-form-max-h: calc(100vh - var(--mc-nav-h) - var(--mc-gap-sm) - var(--mc-gap-md));
   /* the Labels row keeps its height whether it holds chips or only the add
      control, so the form does not jump as labels go on and come off */
   --mc-create-labels-min-h: 1.6rem;
