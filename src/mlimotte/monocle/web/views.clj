@@ -462,18 +462,23 @@
                (str "Timed out after " (:timeout-ms res) "ms — process killed."))
              (str "failure: " (:kind res)))]])
 
-(defn- unreachable-error
+(defn unreachable-error
   "FR-012: the workspace is gone or is no longer a Beads workspace. Re-derived
-   on every read, never cached."
+   on every read, never cached.
+
+   Public because the activity feed shows the same condition, and
+   ui-conventions §3 says sibling surfaces render the SAME block for it — one
+   condition must not get two wordings on one machine."
   [ws]
   [:div.bd-error
    [:p [:strong "Workspace unreachable"] ": " [:code (:path ws)]]
    [:p "The directory is missing or contains no " [:code ".beads/"]
     " — pick another workspace above."]])
 
-(defn- unknown-ws-error
+(defn unknown-ws-error
   "The address names a workspace that is not selectable. Said plainly instead
-   of quietly serving a different workspace's issues under this name."
+   of quietly serving a different workspace's issues under this name. Public
+   for the same reason as `unreachable-error`."
   [path]
   [:div.bd-error
    [:p [:strong "Unknown workspace"] ": " [:code path]]
@@ -973,7 +978,11 @@ Ready is open-only, so the status filter does not apply while it is on.")
         panel (future (issue-panel ctx resolved params))]
     (render-html (select-keys resolved [:theme]) "Monocle"
                  (nav/top-nav selectable ws
-                              (merge {:error (:error registry)} nav-opts))
+                              (merge {:error      (:error registry)
+                                      :bd-version (client/version-info
+                                                   (:beads/client ctx))
+                                      :page       :issues}
+                                     nav-opts))
                  ;; between the nav and the split: full width, outside both
                  ;; morph targets, empty until a write patches it
                  (notice nil)
@@ -1033,7 +1042,10 @@ Ready is open-only, so the status filter does not apply while it is on.")
         {:keys [element found?]} (issue-panel ctx resolved params :standalone? true)]
     (-> (render-html (select-keys resolved [:theme]) (or id "Monocle")
                      (nav/top-nav selectable ws
-                                  {:error (:error registry)})
+                                  {:error      (:error registry)
+                                   :bd-version (client/version-info
+                                                (:beads/client ctx))
+                                   :page       :issues})
                      (notice nil)
                      (create-form ctx resolved)
                      [:div.issue-standalone element])

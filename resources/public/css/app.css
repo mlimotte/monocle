@@ -116,6 +116,33 @@ input.grid-filter-q,
   white-space: nowrap;
 }
 
+/* which bd produced what is on screen (nav/bd-version-chip). Quiet, like the
+   freshness stamp: it is provenance, not a status. The failed-read variant
+   borrows the warning ink — an unreadable bd is a real thing to notice. */
+.nav-bd {
+  color: var(--mc-bdver-fg);
+  font-size: var(--mc-bdver-size);
+  white-space: nowrap;
+}
+
+.nav-bd-unknown {
+  color: var(--mc-status-warn-fg);
+}
+
+/* the surfaces the bar navigates between (nav/page-links). The active one is
+   a <span>, not a link to itself, so it needs no pointer affordance. */
+.nav-link {
+  color: var(--mc-nav-link-fg);
+  font-size: var(--mc-nav-link-size);
+  white-space: nowrap;
+}
+
+.nav-link-on {
+  color: var(--mc-nav-link-on-fg);
+  font-weight: bold;
+  text-decoration: none;
+}
+
 .nav-warning {
   color: var(--mc-status-warn-fg);
   font-size: var(--mc-font-size-sm);
@@ -1370,4 +1397,91 @@ button.tree-toggle:focus-visible {
 .busy-indicator.loading {
   opacity: 1;
   transition-delay: var(--mc-busy-delay);
+}
+
+/* ── the activity feed (/activity) ────────────────────────────────────────── */
+/* A workspace-wide chrono log of what bd recorded in .beads/interactions.jsonl.
+   Two lines per entry, exactly like the comment log: the chrome stays on ONE
+   line so a run of entries scans, and only the close reason gets its own. */
+.activity {
+  max-width: var(--mc-activity-max-w);
+}
+
+.activity-counts,
+.activity-coverage {
+  color: var(--mc-activity-chrome-fg);
+  font-size: var(--mc-activity-chrome-size);
+  margin-bottom: var(--mc-gap-xs);
+}
+
+.activity-limit-on {
+  color: var(--mc-fg);
+}
+
+.activity-log {
+  list-style: none;
+  padding-left: 0;
+  margin-top: var(--mc-gap-md);
+}
+
+.activity-entry {
+  padding: var(--mc-activity-row-gap) 0;
+  border-bottom: var(--mc-hairline) solid var(--mc-line);
+}
+
+.activity-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--mc-gap-sm);
+  flex-wrap: wrap;
+  line-height: var(--mc-line-height-tight);
+}
+
+/* the two fixed columns are what makes a run of rows read as a table without
+   being one — everything after them is a sentence of variable length */
+.activity-when {
+  flex: 0 0 var(--mc-activity-when-w);
+  color: var(--mc-activity-chrome-fg);
+  font-size: var(--mc-activity-chrome-size);
+}
+
+.activity-actor {
+  flex: 0 0 var(--mc-activity-actor-w);
+  color: var(--mc-activity-chrome-fg);
+  font-size: var(--mc-activity-chrome-size);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-issue {
+  font-family: monospace;
+}
+
+.activity-field,
+.activity-kind {
+  color: var(--mc-activity-field-fg);
+  font-weight: bold;
+}
+
+.activity-from,
+.activity-arrow {
+  color: var(--mc-activity-chrome-fg);
+}
+
+.activity-to {
+  color: var(--mc-activity-new-fg);
+}
+
+/* clamped, with the whole text on the title attribute (web/activity) */
+.activity-reason {
+  margin: 0 0 0 var(--mc-activity-reason-indent);
+  color: var(--mc-activity-chrome-fg);
+  font-size: var(--mc-activity-reason-size);
+  line-height: var(--mc-line-height-tight);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--mc-activity-reason-lines);
+  line-clamp: var(--mc-activity-reason-lines);
+  overflow: hidden;
 }

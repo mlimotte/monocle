@@ -119,9 +119,54 @@
 
 (defn version
   "`bd --version` output (plain text) — logged at startup so version drift is
-   diagnosable (research.md O2)."
+   diagnosable (research.md O2). `:dir` is the server's own cwd on purpose:
+   `--version` reports the BINARY, and resolves no workspace."
   [client]
   (run client "." ["--version"] :json? false))
+
+(defn version-memo
+  "Hang a one-shot `bd --version` read on the client component; the composition
+   root calls this once and `version-info` derefs it.
+
+   A `delay`, not a TTL entry beside the per-workspace vocabulary: bd's version
+   changes when the BINARY changes, and a binary swapped under a running
+   process is not a change Monocle can act on anyway — the whole point of
+   surfacing it is to name which bd produced what is on screen, which is a
+   per-process constant. An expiring entry would only add a fork per day and a
+   staleness question nobody asked."
+  [client]
+  (assoc client ::version (delay (version client))))
+
+(def ^:private version-num-re
+  "The version NUMBER inside bd's `--version` line — `bd version 1.0.3
+   (Homebrew)`. The whole line is kept too; this only picks what a nav-sized
+   chip can hold."
+  #"\d+(?:\.\d+)+[^\s]*")
+
+(defn version-info
+  "What a surface shows about bd's version:
+     {:version \"1.0.3\" :raw \"bd version 1.0.3 (Homebrew)\"} — the read worked
+     {:error \"…\"}                                             — it did not
+   An unparseable line falls back to `:version` = the whole line rather than
+   nil: an unexpected format is still information, and dropping it would leave
+   the chip empty for the one case a reader most wants to see.
+
+   The message is built here rather than by `failure-message`: that function
+   exists for bd putting a rejected WRITE on stdout, which `--version` cannot
+   do, so its stdout branch would only ever misfire.
+
+   Reads THROUGH when the component carries no memo (a bare client map in a
+   test) — the memo is an optimisation, and a nav that threw because the
+   composition root was bypassed would take the whole page with it."
+  [client]
+  (let [res (if-let [d (::version client)] @d (version client))]
+    (if (:ok? res)
+      (let [line (string/trim (or (first (string/split-lines (str (:out res)))) ""))]
+        {:version (or (re-find version-num-re line) line) :raw line})
+      {:error (or (not-empty (string/trim (str (:stderr res))))
+                  (when (= :timeout (:kind res))
+                    (str "timed out after " (:timeout-ms res) "ms"))
+                  (name (or (:kind res) :unknown)))})))
 
 ;; ---------------------------------------------------------------------------
 ;; Vocabulary — the closed sets the choosers offer (002 FR-014)

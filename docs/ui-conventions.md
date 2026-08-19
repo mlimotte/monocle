@@ -846,3 +846,66 @@ alone rather than `ready work1`.
 where every open issue is in progress or blocked deserves a sentence that says that. The
 generic message returns as soon as another filter is also active, because then it is once
 again true that a filter might be the problem.
+
+## 16. A log the tracker keeps, on a page that fetches nothing
+
+Added 2026-08-19 (the activity feed, `/activity`). §14 covers a log Monocle WRITES to.
+This covers one the tracker keeps and Monocle only reads — where the source is a file
+rather than a command, the coverage is partial, and the surface has no fetches at all.
+
+### A file is a legitimate source when the tracker has no verb for it
+
+Principle I.3 makes `bd`'s output the contract, and every other read here is a `bd`
+invocation. `.beads/interactions.jsonl` is the exception with a reason: bd has no
+workspace-wide history command, and `bd history <id>` answers a different question badly
+— per-issue, a full snapshot at every database commit whether or not that commit touched
+the issue, and a `Committer` hard-coded to `beads`. The file is the only place bd records
+who changed what.
+
+The exception costs nothing extra if it keeps I.3's shape: the path, the field names, the
+parse and the ordering live in ONE namespace (`beads/activity`), never in a view, and a
+read failure comes back as a value rather than an exception. What it must NOT become is a
+second habit — a file read chosen because it is faster than the command that exists.
+
+### A partial source states its gap on the page, not in a docstring
+
+Measured against bd 1.0.3: this log records `status`, `priority` and `assignee`, and
+nothing else — not title, description, type, labels, comments, or an issue being created.
+A reader who takes a feed for "what happened" concludes a title edit never happened, so
+the feed carries a one-line coverage note in its header, built from the same vector the
+parser exports. **It renders on the empty state too**, which is the easiest one to
+misread: "no rows" and "nothing happened" look identical without it.
+
+The generalisation: when a surface is built on a source that covers part of what its name
+implies, the missing part is content, not documentation.
+
+### A bounded view names what it left out
+
+A cap that says nothing reads as "this is all of it." The reader is told the total, the
+number shown, and offered the uncapped view — and "uncapped" needs its own spelling in
+the address (`?n=all`), for the same reason §11's empty set does. The count is of every
+entry PARSED, never of the rows rendered; a total that shrank with the cap would make the
+page lie in the one sentence meant to stop it lying. Lines that would not parse are
+counted and shown as well: the log is machine-written, so a non-zero count means Monocle
+is reading something it does not understand.
+
+### A page with no fetches owns no signals — and still renders the shell's furniture
+
+Every control here is an `<a href>`: the cap links, the issue links, the page links in the
+bar. Nothing morphs, so there is no target id, no `data-query`, no `data-signals`, and
+nothing in the JS glue. That is rung (a)/(b) doing the whole job, and a signal added to
+avoid a page load would be inventing state to save a request that costs nothing.
+
+But a page is not only its content. The nav's ＋ control is rendered on **every** page, so
+its form has to be there too — a read-only surface still renders `#notice` and the
+new-issue form, exactly as the standalone issue page does. An affordance in shared chrome
+is a promise every page carrying that chrome has to keep.
+
+### A link between pages carries the workspace
+
+`?ws` pins the workspace on every fetch (docs/decisions.md 2026-08-13); a cross-page link
+is the same problem with a worse failure. The session cookie is written ONLY by the
+workspace selector, so a reader who arrived on a `?ws=` deep link and never touched it has
+no cookie — and a bare `href="/activity"` would move them to the launch directory's
+workspace from a link that claims only to change page. Every nav link and every control
+that reloads the page carries the resolved workspace.

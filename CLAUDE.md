@@ -109,6 +109,8 @@ One process, one composition root.
 | `mlimotte.monocle.config` | Every path/port/env value; nothing else hardcodes one. The PATH of the user config file, not its contents |
 | `mlimotte.monocle.server` | http-kit + reitit route table; the `:http/server` component |
 | `mlimotte.monocle.web.views` | Page shell + server-rendered pages (hiccup); the `#notice` region |
+| `mlimotte.monocle.beads.activity` | The workspace activity log: `.beads/interactions.jsonl` parsed, ordered, capped. The ONE file read that is not a `bd` invocation, and the record of which three fields bd actually logs there |
+| `mlimotte.monocle.web.activity` | `/activity` — the feed page. No fetches, no signals, no morph target; every control is an `<a href>` |
 | `mlimotte.monocle.web.editors` | Click-to-edit **rendering**: signal naming, the field classification, the one function that stamps a field's four states. Knows nothing about `bd` |
 | `mlimotte.monocle.web.writes` | The write **handlers**: field commit, close, create, label. Owns the SSE responses and the re-read-and-re-render loop |
 | `mlimotte.monocle.web.labels` | Pinned labels: the pill (configured color + computed ink), the ordering, and the grouped chooser options. Everything the UI does with the config file's `pinnedLabels`, `normalize` included |
@@ -176,6 +178,9 @@ What's in it, so you know when you need it:
 | 11 | **Set-valued controls and pre-computed toggles** — checkbox rows, the spelling for an empty set, folds as view state, and a pane resizer that costs no glue |
 | 12 | **Values a user's config makes significant** — put a hand-edited setting where the user looks (`local/monocle.json`) and rewrite only your own key, significant values lead a chooser in their own group, a configured color is the inline-style exception and its ink is computed, the theme re-skins everything through one `data-theme` attribute, and a setting that *subtracts* (`hiddenFields`) carries its own closed vocabulary and stops at presentation |
 | 13 | **Actions the view takes on its own** — a search naming a record is a jump, not a filter; one match is an answer, so open it (and the one-shot must consume itself); an action with no server outcome gets its own line and a timer, not `#notice` |
+| 14 | **An append-only log** — no baseline and no removal because the tracker has neither, order from the parser plus a tiebreak, Enter as a chord, and density |
+| 15 | **A filter the tracker computes, recomputed here** — derive it from the read the page already makes, test it against the tracker's own command, and make a subsuming filter disable what it outranks |
+| 16 | **A log the tracker keeps, on a page that fetches nothing** — when a file is a legitimate source, why a partial source states its gap on the page, naming what a cap left out, and a read-only page that still renders the shell's furniture |
 
 If an interaction doesn't classify onto those, extend the document first — that's a
 design decision, not an implementation detail.

@@ -259,3 +259,50 @@
       (is (= ["open" "in_progress" "closed" "in_review"] (client/statuses {} nil "/ws")))
       (is (= 2 (count (do (client/statuses {} nil "/ws") @!calls)))
           "and it simply reads every time, rather than pretending to cache"))))
+
+(defn- version-run
+  "client/run stand-in answering `bd --version` with one line of stdout."
+  [out]
+  (fn [_ _ _ & _] {:ok? true :out out}))
+
+(deftest a-version-line-yields-its-number-and-the-whole-line
+  (with-redefs [client/run (version-run "bd version 1.0.3 (Homebrew)\n")]
+    (is (= {:version "1.0.3" :raw "bd version 1.0.3 (Homebrew)"}
+           (client/version-info {}))
+        "the chip gets the number, the title keeps the build detail"))
+  (testing "a line bd formats some other way is still information"
+    (with-redefs [client/run (version-run "bd (dev build)")]
+      (is (= {:version "bd (dev build)" :raw "bd (dev build)"} (client/version-info {}))
+          "the whole line rather than nil — an empty chip would hide the one
+           case a reader most wants to see")))
+  (testing "only the first line, whatever bd prints after it"
+    (with-redefs [client/run (version-run "bd version 2.11.0\nbuilt 2026-01-01\n")]
+      (is (= "2.11.0" (:version (client/version-info {})))))))
+
+(deftest an-unreadable-bd-is-an-error-not-an-empty-chip
+  ;; An absent chip and a healthy bd look identical, so a failed read has to
+  ;; say something; bd's stderr is that something.
+  (with-redefs [client/run (constantly {:ok? false :kind :exit :stderr "no such file\n"})]
+    (is (= {:error "no such file"} (client/version-info {}))))
+  (testing "a timeout writes no stderr, so it names itself"
+    (with-redefs [client/run (constantly {:ok? false :kind :timeout
+                                          :timeout-ms 250 :stderr ""})]
+      (is (= {:error "timed out after 250ms"} (client/version-info {})))))
+  (testing "and a silent failure still names its kind rather than nothing"
+    (with-redefs [client/run (constantly {:ok? false :kind :parse :stderr ""})]
+      (is (= {:error "parse"} (client/version-info {}))))))
+
+(deftest the-bd-version-is-read-once-per-process
+  ;; The binary's version cannot change under a running process in a way
+  ;; Monocle could act on, so the nav must not fork a bd per page render.
+  (let [!calls (atom [])]
+    (with-redefs [client/run (fake-run !calls {"--version" {:ok? true :out "bd version 1.0.3\n"}})]
+      (let [client (client/version-memo {})]
+        (dotimes [_ 5] (client/version-info client))
+        (is (= 1 (count @!calls)) "five renders, one fork"))
+      (testing "a client the composition root never touched reads through"
+        (reset! !calls [])
+        (dotimes [_ 3] (client/version-info {}))
+        (is (= 3 (count @!calls))
+            "no memo means no cache — never a throw, which would take the nav
+             and the whole page with it")))))

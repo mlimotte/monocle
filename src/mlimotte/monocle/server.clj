@@ -5,6 +5,7 @@
    (`(reset)`)."
   (:require [integrant.core :as ig]
             [muuntaja.core :as m]
+            [mlimotte.monocle.web.activity :as activity]
             [mlimotte.monocle.web.views :as views]
             [mlimotte.monocle.web.writes :as writes]
             [org.httpkit.server :as hk]
@@ -85,6 +86,9 @@
                           :post {:handler (fn [req] (#'writes/close-issue ctx req))}}]
          ["/issue/:id" {:conflicting true
                         :get {:handler (fn [req] (#'views/issue-page ctx req))}}]
+         ;; The workspace activity feed (monocle-4r7). No fragment endpoint:
+         ;; nothing on it morphs, so it is a plain page with plain links.
+         ["/activity" {:get {:handler (fn [req] (#'activity/page ctx req))}}]
          ["/workspace/select" {:post {:handler (fn [req] (#'views/select-workspace ctx req))}}]
          ["/workspace/add" {:post {:handler (fn [req] (#'views/add-workspace ctx req))}}]
          ["/healthz" {:get {:handler (fn [_] {:status 200 :body "ok"})}}]

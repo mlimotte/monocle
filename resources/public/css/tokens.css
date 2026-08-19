@@ -303,6 +303,34 @@
   /* nav freshness stamp */
   --mc-asof-fg: var(--mc-muted-fg);
   --mc-asof-size: var(--mc-font-size-xs);
+
+  /* nav bd-version chip — the same quiet register as the stamp beside it, and
+     deliberately its own pair: one of them is about the DATA's age and the
+     other about the BINARY that read it, so a change to either should not have
+     to drag the other along */
+  --mc-bdver-fg: var(--mc-muted-fg);
+  --mc-bdver-size: var(--mc-font-size-xs);
+
+  /* nav page links */
+  --mc-nav-link-fg: var(--mc-link-fg);
+  --mc-nav-link-on-fg: var(--mc-fg);
+  --mc-nav-link-size: var(--mc-font-size-sm);
+
+  /* the activity feed (/activity) — a dense chrono log, so it reuses the
+     comment log's register rather than inventing a second one */
+  --mc-activity-max-w: 64rem;
+  --mc-activity-row-gap: 0.35rem;
+  --mc-activity-when-w: 5rem;   /* "3w ago" plus slack — keeps the ids aligned */
+  --mc-activity-actor-w: 7rem;
+  --mc-activity-chrome-fg: var(--mc-muted-fg);
+  --mc-activity-chrome-size: var(--mc-font-size-sm);
+  --mc-activity-field-fg: var(--mc-fg);
+  --mc-activity-new-fg: var(--mc-fg);
+  --mc-activity-reason-size: var(--mc-font-size-sm);
+  --mc-activity-reason-indent: calc(var(--mc-activity-when-w) + var(--mc-gap-sm));
+  /* a close reason is routinely a paragraph; two lines is enough to recognise
+     one, and the whole text is on the element's title */
+  --mc-activity-reason-lines: 2;
 }
 
 /* ── the theme, pinned ────────────────────────────────────────────────────── */

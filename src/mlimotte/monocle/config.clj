@@ -60,6 +60,16 @@
    N top-level issues plus all their descendants."
   (or (some-> (cget :monocle-page-size) str Integer/parseInt) 40))
 
+(def ACTIVITY_LIMIT
+  "Entries the activity feed shows before it says it capped (`/activity`, `?n=`
+   overrides, `?n=all` removes it). 100 is a screenful of scrolling on the
+   biggest workspace measured (890 entries in ../thread), which is what the
+   feed is for — \"what moved lately\", not an archive.
+
+   Unlike PAGE_SIZE this is a DISPLAY cap and not a read cap: the whole log is
+   parsed either way, so raising it costs rendering and nothing else."
+  (or (some-> (cget :monocle-activity-limit) str Integer/parseInt) 100))
+
 (def DEFAULT_WORKSPACE
   "The directory the server was launched from — the default workspace when no
    selection has been made (FR-011)."

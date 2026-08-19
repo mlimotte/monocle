@@ -235,6 +235,50 @@
            (string/index-of html "id=\"issue-grid\"")))
     (is (< (string/index-of html "top-nav") (string/index-of html "id=\"notice\"")))))
 
+(deftest every-page-names-the-bd-that-answered
+  ;; monocle-4jc: bd's output is Monocle's contract, and which bd produced it
+  ;; was only ever stated once, in a startup log line nobody has open.
+  (testing "a healthy read shows the number, with the whole line in the title"
+    (with-redefs [client/version-info (constantly {:version "1.0.3"
+                                                   :raw "bd version 1.0.3 (Homebrew)"})]
+      (doseq [[page html] {"/"          (:body (views/list-page (ctx) {:query-params {} :cookies {}}))
+                           "/issue/:id" (:body (views/issue-page
+                                                (ctx) {:query-params {} :cookies {}
+                                                       :path-params  {:id "mono-1"}}))}]
+        (is (string/includes? html "nav-bd") page)
+        (is (string/includes? html "bd 1.0.3") page)
+        (is (string/includes? html "title=\"bd version 1.0.3 (Homebrew)\"") page))))
+  (testing "a bd that cannot be read says so — an absent chip reads as a healthy bd"
+    ;; ctx's bd-bin cannot be spawned, so this is the real failure path
+    (let [html (:body (views/list-page (ctx) {:query-params {} :cookies {}}))]
+      (is (string/includes? html "nav-bd-unknown"))
+      (is (string/includes? html "bd ?"))))
+  (testing "and it lives in the nav, outside every morph target"
+    (with-redefs [client/version-info (constantly {:version "1.0.3" :raw "bd version 1.0.3"})]
+      (let [html (:body (views/list-page (ctx) {:query-params {} :cookies {}}))]
+        (is (< (string/index-of html "nav-bd")
+               (string/index-of html "id=\"issue-grid\"")))))))
+
+(deftest the-nav-links-pin-the-workspace-they-were-clicked-in
+  ;; The session cookie is written ONLY by the selector, so a bare href would
+  ;; move a reader who arrived on a ?ws= deep link into a different workspace —
+  ;; from a link that claims only to change page.
+  (let [dir (temp-workspace!)
+        f   (str (Files/createTempDirectory "monocle-cfg" (make-array FileAttribute 0))
+                 "/monocle.json")]
+    (spit f (json/generate-string {:version 1 :workspaces [{:path dir :label "t"}]}))
+    (let [c    {:beads/client {:bd-bin missing-bd :timeout-ms 1000}
+                :workspace/registry {:file f :default-workspace "/nonexistent/x"}
+                :page-size 40}
+          html (:body (views/list-page c {:query-params {"ws" dir} :cookies {}}))]
+      (is (re-find #"href=\"/activity\?ws=[^\"]+\"" html))
+      (testing "and the page you are on is text, not a link to itself"
+        (is (string/includes? html "aria-current=\"page\""))
+        (is (not (re-find #"<a[^>]*href=\"/\?ws=" html))))))
+  (testing "with no workspace resolved the links are still there, just bare"
+    (let [html (:body (views/list-page (ctx) {:query-params {} :cookies {}}))]
+      (is (string/includes? html "href=\"/activity\"")))))
+
 (deftest the-dirty-mirror-is-on-the-shell-not-a-morph-target
   ;; FR-008 / glue item 3. The beforeunload listener reads an ATTRIBUTE so the
   ;; signal name stays server-owned; <body> never morphs, so an open editor's

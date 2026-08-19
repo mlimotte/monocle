@@ -16,7 +16,6 @@
    callers."
   (:require [cheshire.core :as json]
             [cheshire.generate :as json-gen]
-            [clojure.string :as string]
             [integrant.core :as ig]
             [mlimotte.monocle.beads.client :as beads.client]
             [mlimotte.monocle.config :as config]
@@ -56,18 +55,20 @@
   (kvstore/atom-store))
 
 (defmethod ig/init-key :beads/client [_ client]
-  ;; Log bd --version once so version drift is diagnosable (research.md O2).
-  ;; Off the init path: it is a diagnostic, and a bd stalled on a dolt lock
-  ;; would otherwise hold the whole graph — and the server bind — for the full
-  ;; timeout.
-  (future
-    (let [v (beads.client/version client)]
-      (log/log! {:level (if (:ok? v) :info :warn)
-                 :data  (merge {:msg "bd version"}
-                               (if (:ok? v)
-                                 {:version (string/trim (:out v))}
-                                 (select-keys v [:kind :stderr])))})))
-  client)
+  ;; Read bd --version once so version drift is diagnosable (research.md O2).
+  ;; The memo is what the nav chip renders too (monocle-4jc), so the log line
+  ;; and the chip are ONE read: the future warms the delay, and a page that
+  ;; arrives first blocks on that same delay rather than forking a second bd.
+  ;;
+  ;; The log stays off the init path: it is a diagnostic, and a bd stalled on a
+  ;; dolt lock would otherwise hold the whole graph — and the server bind — for
+  ;; the full timeout.
+  (let [client (beads.client/version-memo client)]
+    (future
+      (let [v (beads.client/version-info client)]
+        (log/log! {:level (if (:error v) :warn :info)
+                   :data  (merge {:msg "bd version"} v)})))
+    client))
 
 (defmethod ig/init-key :workspace/registry [_ registry]
   registry)
@@ -90,6 +91,7 @@
    :http/server        {:port               config/SERVER_PORT
                         :ip                 config/SERVER_IP
                         :page-size          config/PAGE_SIZE
+                        :activity-limit     config/ACTIVITY_LIMIT
                         :beads/client       (ig/ref :beads/client)
                         :workspace/registry (ig/ref :workspace/registry)
                         :ui/state-store     (ig/ref :ui/state-store)}})

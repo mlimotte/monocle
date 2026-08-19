@@ -1120,3 +1120,70 @@ produces an empty result the user cannot explain. So there is no half of this to
 `deferred` also relies on someone re-reading the trigger rather than on the tracker
 noticing the workspace grew; nothing here measures list latency, so the re-open is a
 human judgment, exactly as the hold was.
+
+## 2026-08-19 — bd's version is a per-process constant, and it sits in the nav
+
+**Decision.** `bd --version` is read at most once per process — `client/version-memo`
+hangs a `delay` on the `:beads/client` component, `client/version-info` derefs it — and
+the number lands in the nav beside the freshness stamp (`bd 1.0.3`, with the whole
+`--version` line in the title). The startup log line reads the same delay, so the
+diagnostic and the chip are one fork, not two. A client with no memo reads THROUGH
+rather than throwing, so a bare map in a test still renders a nav.
+
+**Why.** bd's OUTPUT is Monocle's contract (Principle I.3), which makes the version of
+the binary producing it a fact about the data on screen — and until now it was said
+exactly once, into a log line the person looking at a wrong-looking issue does not have
+open (research.md O2, monocle-4jc). The obvious alternative was the TTL store, beside
+`vocabulary-cached`, and it was rejected on the difference between the two: the status
+and type vocabularies change when someone edits `.beads/config.yaml`, which happens
+while the server runs, whereas the version changes only when the binary is replaced —
+and a binary replaced under a running process is not a change Monocle can act on. A TTL
+would have bought a fork per day and a staleness question nobody asked.
+
+**Cost.** `brew upgrade bd` while Monocle is running leaves the chip showing the old
+number until a restart. That is the same property the startup log line already had, and
+it is arguably the more useful reading — the running process really did start against
+that bd — but it is a lie the moment the next request forks the new one, and nothing on
+the page distinguishes the two. Second cost: an unparseable `--version` line falls back
+to printing the whole line in a bar sized for six characters, so a future bd that
+answers with a paragraph would push the nav around; the alternative was showing nothing,
+which is indistinguishable from a healthy bd.
+
+## 2026-08-19 — The activity feed reads a file, and says what that file omits
+
+**Decision.** monocle-4r7 asked for "bead history / recent changes" and named two
+candidates. Built: the **workspace activity feed** at `/activity`, off
+`.beads/interactions.jsonl` (`beads/activity` parses, `web/activity` renders). Not built:
+the per-issue timeline from `bd history`, which is a different feature off a different
+source and is now its own issue. The page fetches nothing — plain links, no signals, no
+morph target, nothing added to the JS glue — and the bar gains Issues/Activity links that
+carry `?ws`. ui-conventions §16 records the pattern.
+
+**Why a file at all.** Every other read here is a `bd` invocation, because Principle I.3
+makes bd's OUTPUT the contract. bd has no workspace-wide history verb, and `bd history
+<id>` answers a different question badly: per-issue, a FULL SNAPSHOT at every database
+commit whether or not that commit touched the issue (41 entries, 1 distinct snapshot, for
+an issue that never changed), and `Committer` hard-coded to the literal `beads`. The
+JSONL is the only place bd records WHO changed WHAT, from what, to what. I.3's shape is
+kept: path, field names, ordering and parse live in one namespace, and a failure is a
+value, not an exception.
+
+**What the measurement changed.** 4r7's research said this log records status and
+priority. Re-measured 2026-08-19 against bd 1.0.3, driving one issue in a throwaway
+workspace through every `bd update` verb: **assignee is logged too** — 9 such entries
+already exist in ../thread's log. Still not logged: title, description, type, labels,
+comments, and an issue being CREATED. That gap is rendered on the page, in the header,
+including on the empty state — "no rows" and "nothing happened" are indistinguishable
+otherwise, and a feed a reader trusts as complete makes a title edit look like it never
+happened.
+
+**Cost.** Three, all real. (1) The feed is blind to more than it shows, and no note fully
+fixes that — someone will still read a quiet week as a quiet week. (2) The whole log is
+parsed on every render even when the cap shows 100 rows: 890 entries in ../thread render
+in 46 ms, so this is deliberate rather than unnoticed, but it is linear in a file that
+only grows, and the fix when it stops being free is to read backwards from the end. (3)
+Switching workspace from `/activity` lands on `/`, because `select-workspace` redirects to
+a bare list page by design (US4 sc. 4); the alternative — teaching the redirect which page
+asked — was not worth a second code path for a one-click return. A close reason is clamped
+to two lines with the full text on the title attribute: a feed whose rows are paragraphs
+is a document, not a log.

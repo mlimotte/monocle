@@ -1,5 +1,6 @@
 (ns mlimotte.monocle.web.nav
-  "Top navigation bar: brand + data-freshness stamp + workspace selector.
+  "Top navigation bar: brand + data-freshness stamp + bd version + workspace
+   selector.
    Present on every page (FR-007), living in the shell OUTSIDE every morph
    target, so it survives fragment updates and stays usable when the grid
    shows an error state (FR-005c).
@@ -14,6 +15,7 @@
    canonical path is identity, not presentation (FR-015b) — with the path
    inspectable via title attributes."
   (:require [cheshire.core :as cheshire]
+            [hiccup.util :as hu]
             [mlimotte.monocle.web.editors :as editors]))
 
 (def ^:private add-sentinel "__add__")
@@ -38,6 +40,44 @@
    {"data-on-interval__duration.30s" "$now=Date.now()"
     "data-attr:title" "'Issues read at '+new Date($asof||Date.now()).toLocaleTimeString()"
     "data-text" asof-text-js}])
+
+(defn- bd-version-chip
+  "Which bd answered, beside the freshness stamp. bd's OUTPUT is Monocle's
+   contract (Principle I.3), so the version of the binary producing it is a
+   fact about the data on screen — and until now it was only ever said once, to
+   whoever had the startup log open (monocle-4jc).
+
+   `info` is `client/version-info`. The chip carries the number; the whole
+   `--version` line rides in the title, because that is where the build detail
+   (`(Homebrew)`) is worth having and nowhere the bar can spend width on. A
+   failed read shows `bd ?` with the reason in the title rather than nothing:
+   an absent chip and a working bd look identical."
+  [{:keys [version raw error]}]
+  (if error
+    [:span.nav-bd.nav-bd-unknown {:title (str "bd --version failed: " error)} "bd ?"]
+    [:span.nav-bd {:title raw} "bd " version]))
+
+(def ^:private pages
+  "The surfaces the bar navigates between, in reading order: `[key href-base
+   label]`. Plain links — each is a whole different page, so there is nothing
+   to morph and no signal to move (ladder rung b)."
+  [[:issues "/" "Issues"]
+   [:activity "/activity" "Activity"]])
+
+(defn- page-links
+  "The page links, with the active one as text rather than a link to itself.
+
+   **Each link carries ?ws.** A bare href would fall back to the session cookie
+   — and the cookie is written only by the selector, so a reader who arrived on
+   a `?ws=` deep link and never used it would be moved to a DIFFERENT workspace
+   by a link that looks like it only changes page. The address pins the
+   workspace here for the same reason every fetch does."
+  [active current]
+  (let [q (when-let [p (:path active)] (str "?ws=" (hu/url-encode p)))]
+    (for [[k href label] pages]
+      (if (= k current)
+        [:span.nav-link.nav-link-on {:aria-current "page"} label]
+        [:a.nav-link {:href (str href q)} label]))))
 
 (defn- ws-option
   [active {:keys [path label reachable?]}]
@@ -68,13 +108,20 @@
   "The nav bar: brand on the left, the workspace selector on the right.
    `workspaces` is the selectable list ({:path :label :reachable?}), `active`
    the active workspace or nil. opts: `:error` an optional registry-read
-   problem to surface; `:add-error`/`:add-value` feedback for a failed
-   add-workspace submission."
-  [workspaces active & [{:keys [error] :as opts}]]
+   problem to surface; `:bd-version` the `client/version-info` map; `:page` the
+   surface being rendered (`:issues` / `:activity`), which is the one the links
+   do not offer; `:add-error`/`:add-value` feedback for a failed add-workspace
+   submission."
+  [workspaces active & [{:keys [error bd-version page] :as opts}]]
   (let [active-json (cheshire/generate-string (or (:path active) ""))]
     [:nav.top-nav
      [:span.nav-brand "Monocle"]
      (as-of)
+     ;; after the freshness stamp, not before it: the stamp is glanced at
+     ;; constantly and the version is looked up rarely, so the busy one keeps
+     ;; the place next to the brand
+     (when bd-version (bd-version-chip bd-version))
+     (page-links active page)
      (when error [:span.nav-warning error])
      [:span.nav-spacer]
      ;; FR-031: immediately left of the workspace selector, on every page.
