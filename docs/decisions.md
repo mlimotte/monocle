@@ -1092,3 +1092,31 @@ state the server does not own — a failed create patches the form, and the dial
 openness would have to survive a morph that `data-show` handles for free. Scrolling the
 page to the form on open was cheaper still (one expression on the existing handler) but
 yanks the user away from the row they were looking at, and Cancel cannot put them back.
+
+## 2026-08-19 — The split-path list fetch stays held, and says so in its status
+
+**Decision.** monocle-ri0 — delegate the closed filter to `bd` and take the toolbar's
+type / assignee / label vocabulary from `bd types` plus one `bd sql` query — is **not
+built**, and the issue moves from `open` to `deferred` so it stops surfacing in
+`bd ready`. The design in the issue stands and is not re-opened; only the
+implementation is declined. The trigger to build it is unchanged and still written
+down: **the list actually feels slow in use**, or a workspace materially larger than
+the 880-issue one the numbers came from.
+
+**Why.** The measured win is 0.31s against 0.64s — 0.33s out of a 2s budget — and the
+price is a second, deeper contract with bd. Principle I.3 makes bd's OUTPUT SHAPE the
+thing Monocle depends on; `bd sql` reaches past that into its schema (`issues.assignee`,
+the `labels` table), which a bd patch release may move with no CLI change to notice it
+by. Buying a third of a second with a coupling that can break silently is the wrong
+trade while nobody has reported the list as slow. The status change is the second half:
+an issue that `bd ready` keeps offering reads as work someone declined to pick up, when
+in fact it is work someone decided against, and the two should not look the same.
+
+**Cost.** The row win — `bd list --json -n 0` at 0.07s against `bd list --all` at 0.64s
+— stays unavailable, and stays unavailable *permanently* rather than partially: taking
+it without the vocabulary work would narrow the filter dropdowns, dropping any assignee
+or label used only on closed issues, and a filter control that omits a value in use
+produces an empty result the user cannot explain. So there is no half of this to bank.
+`deferred` also relies on someone re-reading the trigger rather than on the tracker
+noticing the workspace grew; nothing here measures list latency, so the re-open is a
+human judgment, exactly as the hold was.
