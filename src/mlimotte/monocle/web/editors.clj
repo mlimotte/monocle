@@ -753,13 +753,29 @@
    the labels that exist AND accepts one that does not, so a second grouped
    `<select>` beside it only ever repeated its own suggestions. The cost is the
    datalist's — it has no `<optgroup>`, so pinned labels lead the list instead
-   of sitting under a heading."
+   of sitting under a heading.
+
+   Choosing from that list commits on the spot; the ✓ is for a label typed out
+   that the list does not hold."
   [{:keys [applied pinned suggestions editable? open pending list-id input-id
            open-js commit-js remove-js]}]
   (let [idx  (labels/by-name pinned)
         ;; a label already applied is not an add — it drops out of the
         ;; suggestions
-        sugg (labels/suggestion-values pinned suggestions applied)]
+        sugg (labels/suggestion-values pinned suggestions applied)
+        ;; picking from the datalist IS the commit (FR-005's rule for a
+        ;; chooser, which the list is for the length of the pick): the ✓ after
+        ;; it would be a second click for a value the user already chose.
+        ;; Only a PICK, never a keystroke — Chrome/Safari report the
+        ;; datalist with no `inputType`, Firefox with `insertReplacementText`,
+        ;; and typing a suggestion out by hand still commits on Enter or ✓.
+        ;; The value is checked against the list's own options rather than an
+        ;; interpolated array, so no stored label text reaches the expression
+        ;; (ui-conventions §5); the id is server-generated.
+        pick-js (when (seq sugg)
+                  (str "if((!evt.inputType||evt.inputType==='insertReplacementText')"
+                       "&&[...(document.getElementById('" list-id "')?.options||[])]"
+                       ".some(o=>o.value===evt.target.value)){" commit-js "}"))]
     (list
      (when (seq applied)
        [:span.label-pills
@@ -794,7 +810,8 @@
                    :autocomplete "off" :placeholder "label"
                    ;; single-line, so pasted multi-line text collapses on
                    ;; arrival exactly as it does in a field editor (FR-016g)
-                   "data-on:input" (str collapse-js "$" pending "=evt.target.value;")
+                   "data-on:input" (str collapse-js "$" pending "=evt.target.value;"
+                                        pick-js)
                    "data-on:keydown"
                    (str "if(evt.key==='Enter'){evt.preventDefault();"
                         "if(($" pending "||'').trim()){" commit-js "}}"

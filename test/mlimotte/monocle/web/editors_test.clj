@@ -545,6 +545,25 @@
       (is (not (string/includes? html "<option value=\"polish\"")))
       (is (string/includes? html "<option value=\"agent-candidate\"")))))
 
+(deftest picking-a-suggestion-commits-it
+  ;; The pick IS the add — a ✓ after it is a second click for a value the user
+  ;; already chose. It fires on a PICK and not on a keystroke, and only for a
+  ;; value the datalist actually holds.
+  (let [html (render (editors/label-block {:id "monocle-4jc" :ws "/ws"} nil
+                                          {:editable? true :pinned pinned
+                                           :suggestions ["zebra"]}))
+        expr (second (re-find #"class=\"field-input\"[^>]*data-on:input=\"([^\"]*)\"" html))]
+    (is (some? expr))
+    (is (string/includes? expr "inputType") "a keystroke is not a pick")
+    (is (string/includes? expr (str "lsug-" (editors/hex-id "monocle-4jc")))
+        "and the value is checked against the list's own options")
+    (is (string/includes? expr "@post") "which commits the add")
+    (testing "with nothing to pick from, the input handler only tracks the value"
+      (let [bare (render (editors/label-block {:id "x" :ws "/ws"} nil {:editable? true}))
+            expr (second (re-find #"class=\"field-input\"[^>]*data-on:input=\"([^\"]*)\"" bare))]
+        (is (some? expr))
+        (is (not (string/includes? expr "@post")))))))
+
 (deftest a-pinned-chip-carries-its-configured-color
   (let [html (render (editors/label-block {:id "x" :ws "/ws"} ["polish" "zebra"]
                                           {:editable? true :pinned pinned}))]
