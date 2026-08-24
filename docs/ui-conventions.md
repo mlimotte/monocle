@@ -500,6 +500,24 @@ leaves the server-rendered chips behind. That is only honest if the surface re-r
 before it is seen again: the new-issue form is fetched when it opens, so a cancelled
 draft's chips are replaced by the empty set on the way in.
 
+### Picking from a suggestion list IS the commit
+
+Added 2026-08-24 (the `＋ label` datalist). A `<select>` commits on choice (FR-005) and a
+free-text field commits on Enter or ✓. A `<datalist>`-backed field is both at once, and
+the half that is a chooser must behave like one: **choosing an offered value applies it,
+with no second click.** Requiring the ✓ after a pick spends a click on a value the user
+has already named.
+
+The distinction is the *pick*, not the value — a label typed out by hand still waits for
+Enter or ✓, even when the list happens to hold it, because the user is mid-word until
+they say otherwise. Browsers report the difference on the `input` event: Chrome and
+Safari deliver a datalist pick with no `inputType`, Firefox with `insertReplacementText`;
+every keystroke and paste names its own (`insertText`, `insertFromPaste`, …). Guard on
+both spellings, and confirm the value against the list's **own `<option>` elements** —
+not an interpolated array of them, which would put stored label text into a generated
+expression (§5). A browser that reported a pick as a keystroke would simply leave today's
+✓ in place; the failure mode is the old behaviour, not a wrong write.
+
 ## 12. Values a user's config makes significant
 
 Added 2026-08-16 (pinned labels). §§1–11 assume every value of a dimension is
@@ -846,6 +864,27 @@ alone rather than `ready work1`.
 where every open issue is in progress or blocked deserves a sentence that says that. The
 generic message returns as soon as another filter is also active, because then it is once
 again true that a filter might be the problem.
+
+### A default filter reads the request's SILENCE, not its values
+
+Added 2026-08-24. `ready` is now the default view — the app opens on it. A default only
+works if "unstated" and "off" are distinguishable, and for a flag whose off state is an
+empty signal they look identical in the query string. So the rule reads **key presence
+across the whole filter set**: a request that mentions no filter at all is unstated and
+gets the default; one that mentions any filter is taken literally, blanks included. Every
+toolbar fetch spells the full set (`signal-query-js`), so an untick is a statement and is
+honoured.
+
+Two consequences to accept deliberately, not discover:
+
+- **The default belongs at the edge** (`view-params`), not in the page handler. The page,
+  the grid fragment and the panel all parse the same request; a default in one of them is
+  a view that disagrees with its own fragments.
+- **The canonical address drops blanks, so a default comes back on a full page load.**
+  That is what a default means, and the ON state is explicit in the address, so a shared
+  link of the defaulted view is faithful. If an off state ever has to survive a reload,
+  give the flag an explicit off spelling — the address is the view state (§3), and a
+  cookie would put it somewhere the address cannot say.
 
 ## 16. A log the tracker keeps, on a page that fetches nothing
 

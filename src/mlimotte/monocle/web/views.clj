@@ -157,6 +157,18 @@
 (def ^:private signal-of
   (into {} (map (juxt :param :signal)) filter-params))
 
+(def ^:private filter-param-names
+  "The query-string name of every filter in `filter-params` — what a request
+   has to MENTION for its filters to be taken literally."
+  (into #{} (map (comp name :param)) filter-params))
+
+(defn- states-filters?
+  "Does this request say anything at all about the filters? Key PRESENCE, not
+   value: every grid fetch spells an off filter as an empty value (`ready=`),
+   and that is a statement — the user turned it off."
+  [qp]
+  (boolean (some filter-param-names (keys qp))))
+
 (def extra-filters
   "What the grid engine threads through every fetch beyond its OWN q/status/
    sort/dir/page: each remaining filter, plus the open issue, the workspace
@@ -185,9 +197,16 @@
                      (when-not (string/blank? v) v)))]
     {:q        (p "q")
      :status   (p "status")
-     ;; a flag, canonicalised on the way in: any non-blank value means on, and
-     ;; what rides in the address from here is always `ready=1`
-     :ready    (when (p "ready") "1")
+     ;; A flag, canonicalised on the way in: any non-blank value means on, and
+     ;; what rides in the address from here is always `ready=1`.
+     ;;
+     ;; It is also the DEFAULT (2026-08-24): a request that names no filter at
+     ;; all — a bare `/`, which is how the app opens — asks for ready work,
+     ;; because that is the question a tracker is opened to answer. A request
+     ;; that names any filter is taken at its word, and every fetch the toolbar
+     ;; issues names them all, so unticking `ready` turns it off and it stays
+     ;; off for as long as the address says so.
+     :ready    (when (or (p "ready") (not (states-filters? qp))) "1")
      :type     (p "type")
      :priority (p "priority")
      :assignee (p "assignee")

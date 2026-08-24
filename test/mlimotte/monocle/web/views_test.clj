@@ -628,5 +628,22 @@
     (is (= "1" (p "1")))
     (is (= "1" (p "true")) "any non-blank means on, and leaves as the one spelling")
     (is (= "1" (p " yes ")))
-    (is (nil? (p "")) "blank is off")
-    (is (nil? (:ready (views/view-params {:query-params {}}))))))
+    (is (nil? (p "")) "blank is off")))
+
+(deftest ready-is-the-default-until-the-request-says-otherwise
+  ;; The app opens on the question a tracker is opened to answer. A request
+  ;; that names no filter at all — a bare `/` — gets ready work; one that names
+  ;; any filter is taken at its word.
+  (let [ready #(:ready (views/view-params {:query-params %}))]
+    (is (= "1" (ready {})) "a bare / opens on ready work")
+    (is (= "1" (ready {"page" "2" "ws" "/tmp/x" "issue" "monocle-1"}))
+        "and so does one carrying only non-filter params")
+    (testing "unticking it states the off, and the off is honoured"
+      ;; every toolbar fetch spells the whole filter set, blanks included
+      (is (nil? (ready {"q" "" "status" "" "ready" "" "type" "" "priority" ""
+                        "assignee" "" "label" "" "page" "1"}))))
+    (testing "a request naming some OTHER filter is not a request for ready"
+      (is (nil? (ready {"status" "all"})))
+      (is (nil? (ready {"q" "auth"}))))
+    (testing "and asking for it explicitly still works"
+      (is (= "1" (ready {"q" "auth" "ready" "1"}))))))

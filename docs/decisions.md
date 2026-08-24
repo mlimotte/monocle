@@ -1187,3 +1187,45 @@ a bare list page by design (US4 sc. 4); the alternative — teaching the redirec
 asked — was not worth a second code path for a one-click return. A close reason is clamped
 to two lines with the full text on the title attribute: a feed whose rows are paragraphs
 is a document, not a log.
+
+## 2026-08-24 — `ready` is the default view; absence of every filter is what asks for it
+
+**Decision.** A request that names **no filter at all** — a bare `/`, which is how the app
+opens — gets `ready=1`. A request that names any filter is taken at its word.
+`views/view-params` decides it, so the page, `/grid` and `/panel` agree without any of
+them knowing about the default.
+
+**Why key presence, not value.** The off state had no spelling: `ready` is a flag, and the
+toolbar turns it off by emptying the signal, which drops it from the query string. Once
+absence means ON, "off" and "unstated" are the same string — unless the rule reads the
+KEY. Every fetch the toolbar issues spells the whole filter set, blanks included
+(`grid/signal-query-js`), so unticking `ready` sends `ready=` and that is a statement.
+The alternative was giving the flag an explicit off value (`ready=0`) so the canonical
+address could carry it; rejected as a new spelling in `query-string`, `view-params` and
+the popstate reset for a state the session already holds.
+
+**Cost, and it is real.** The canonical address a fetch stamps (`data-query`) drops blank
+params, so after an untick the address is `?page=1` — indistinguishable from a fresh open.
+**Reloading, or arriving from any full-page link, turns `ready` back on.** That is what a
+default means here, and the ON state IS explicit in the address (`?page=1&ready=1`), so a
+bookmark or a shared link of the ready view is faithful. If the untick ever needs to
+survive a reload, the fix is the `ready=0` spelling above, not a cookie: the address is
+this app's view state (ui-conventions §3).
+
+## 2026-08-24 — `bin/monocle` prints the URL; opening the browser is `--open`
+
+**Decision.** The launcher no longer opens the default browser. It starts the server (or
+finds the running one), prints the URL as the last thing on its output, and exits;
+`--open` asks for the old behaviour. `--no-browser` is still accepted — it now agrees with
+the default — so an old habit does not fail.
+
+**Why.** FR-018 made opening the browser the point of the command, and in practice the app
+is already open in a window beside the terminal: every invocation stole focus and added a
+duplicate tab, most often for the `?ws=` case where the command is really being used to
+ASK for the URL of a project. Printing is the smaller act, and the one the caller can
+build on.
+
+**Cost.** FR-018 in `specs/001-bd-issue-list/spec.md` and the quickstart still describe the
+old default; both are historical records of what 001 shipped and are not edited. A first
+run is now two steps — read the URL, click it — which is the price of not taking an action
+nobody asked for.
