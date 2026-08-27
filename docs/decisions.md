@@ -1383,3 +1383,37 @@ for the shared furniture (`render-html`, `notice`, `create-form`, `resolve-reque
 for exactly those, so `web.graph` doing the same is the established shape, and folding a
 second large move into a feature commit is how a refactor's breakage gets attributed to
 the feature. Filed separately.
+
+## 2026-08-27 — every signal is seeded on `<body>`, because a read creates it
+
+**Decision.** The view-state seed (`grid/view-signals`) and the panel-width pair
+(`viewstate/split-signals`) moved off `grid/view-shell` and `.issue-split` onto the
+`<body>` tag, through a new `:signals` key on `views/page-shell`. `view-shell` still owns
+the back/forward reset; it no longer owns a seed. `test-support/seed-order-violations`
+asserts the invariant on the rendered HTML of both pages.
+
+**Why.** Datastar's signal object is a Proxy whose `get` trap CREATES a missing signal —
+as `""` — on first read. `data-signals__ifmissing` then finds the key present and seeds
+nothing, silently, for the life of the page. So a seed placed below a reader is not late,
+it is dead. This is what monocle-102 was: the nav's Graph link reads all thirteen
+view-state signals with `data-attr:href`, the nav is rendered first, and the seed sat on
+`view-shell` below it — so `$gws` was empty at every click, and a reader who arrived on a
+`?ws=` deep link was moved to the DEFAULT workspace by an action that claims only to open
+a record. `<body>` is the one element above every reader a page can have, and the shell
+already seeded `$asof`/`$now` there for exactly this reason, with a comment saying so.
+
+Hiccup sorts attributes alphabetically, so co-location does not help: `data-attr:` sorts
+above `data-signals` on the same element. That is how `.issue-split`'s `$pdrag` had the
+same defect — benign only because `""` and `0` are both falsy.
+
+**Rejected: plain `data-signals` on `view-shell`.** One character shorter and it would
+overwrite the empty values. But it re-applies whenever the element is reprocessed, which
+is the hazard the 2026-08-15 entry banned it for, and it leaves the ordering trap armed
+for the next signal. Ordering is the actual rule; the fix should be the rule.
+
+**Cost.** `page-shell` now knows that pages have signals, and two call sites pass a merged
+map. The seed for a page-local concern (the resizer) is no longer next to the element that
+uses it — `split-signals` carries a docstring saying why. The invariant is only as good as
+the eager/lazy attribute split in the checker: `data-on:*` is excluded as lazy, and a
+future Datastar plugin that evaluates at load without matching `data-` + a bare name
+would slip past it.

@@ -95,3 +95,16 @@
       (is (not (re-find #"href=\"/activity\?[^\"]*status=" html))))
     (testing "and the active entry carries nothing — it is the reset"
       (is (re-find #"nav-link-on[^>]*href=\"/graph\?ws=[^\"&]*\"" html)))))
+
+(deftest a-seed-sits-above-every-eager-reader-of-it
+  ;; monocle-102, on the page that inherited it: /graph reuses the same nav
+  ;; link and the same shell, so it needs the same guarantee, not a second
+  ;; diagnosis (ui-conventions §3).
+  (let [dir  (ts/temp-workspace!)
+        html (:body (graph/page (assoc (ts/ctx-with-registry dir) :graph-max-nodes 200)
+                                {:query-params {"status" "open,closed" "ws" dir}
+                                 :cookies {}}))]
+    (is (empty? (ts/seed-order-violations html)))
+    (is (re-find #"<body[^>]*&quot;gview&quot;:&quot;graph&quot;" html)
+        "and the surface a write should redraw is seeded with the rest")))
+

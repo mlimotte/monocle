@@ -153,6 +153,15 @@
        "()=>{$copied=" (cheshire/generate-string (str "Could not copy " id)) "})"
        ".then(()=>{setTimeout(()=>{$copied=''}," copy-notice-ms ")})"))
 
+(def split-signals
+  "The panel-width pair the resizer writes. Seeded by the page shell with the
+   view state, not on `.issue-split` itself: `data-attr:data-resizing` reads
+   `$pdrag`, hiccup sorts `data-attr:` above `data-signals`, and a signal read
+   before its seed is created empty — which makes the seed a no-op
+   (monocle-102). The split still OWNS the width; it is only the seed that has
+   to sit above every reader."
+  {"panelw" 0 "pdrag" 0})
+
 (defn open-issue-js
   "Datastar click expression opening `id` in the detail panel: set the single
    $gissue signal, fetch ONLY the panel (D2 — the list is not re-rendered).

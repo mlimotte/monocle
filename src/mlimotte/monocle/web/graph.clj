@@ -198,12 +198,21 @@
   "GET /graph — the full page. `views/list-page`'s composition with the grid
    swapped for the canvas: the nav (carrying the live filters into the OTHER
    page's link), #notice, the new-issue form, then the shell owning the
-   view-state signals and the split holding the canvas and the panel."
+   back/forward reset and the split holding the canvas and the panel.
+
+   The view-state signals are seeded on <body> (`grid/view-signals`), not
+   here — the nav above reads them, and a signal read before it is seeded is
+   created empty (monocle-102)."
   [ctx req]
   (let [{:keys [params registry selectable ws] :as resolved} (views/resolve-request ctx req)
         panel (future (views/issue-panel ctx resolved params))]
     (views/render-html
-     (select-keys resolved [:theme]) "Graph"
+     (assoc (select-keys resolved [:theme])
+            ;; `gview` tells a write which surface to redraw: fixed size,
+            ;; server-named, and never in the address (Principle IV)
+            :signals (merge (grid/view-signals params vs/extra-filters {"gview" "graph"})
+                            vs/split-signals))
+     "Graph"
      (nav/top-nav selectable ws
                   {:error      (:error registry)
                    :bd-version (client/version-info (:beads/client ctx))
@@ -214,17 +223,12 @@
      (views/create-form ctx resolved)
      (grid/view-shell
       {:grid-url       (grid/grid-url base)
-       :params         params
        :filters        vs/extra-filters
-       ;; which surface a write should redraw; fixed size, server-named, and
-       ;; never in the address (Principle IV)
-       :signals        {"gview" "graph"}
        :popstate-extra "@get('/panel'+(location.search||''))"
        :popstate-guard (editors/guarded-js "")}
       [:span#busy.busy-indicator {"data-class:loading" "$fetching"} "loading…"]
       [:div.issue-split
-       {:data-signals__ifmissing (cheshire/generate-string {"panelw" 0 "pdrag" 0})
-        "data-style" "{'--mc-panel-w': $panelw ? $panelw+'px' : ''}"
+       {"data-style" "{'--mc-panel-w': $panelw ? $panelw+'px' : ''}"
         "data-attr:data-resizing" "$pdrag?'1':''"}
        (render ctx resolved params)
        (vs/panel-resizer)
@@ -232,7 +236,7 @@
 
 (defn fragment
   "GET /graph/grid — the #issue-graph fragment only. No data-signals: the
-   view-state signals live on the shell, outside the morph target."
+   view-state signals are seeded once on <body>, outside every morph target."
   [ctx req]
   (let [{:keys [params] :as resolved} (views/resolve-request ctx req)]
     (datastar/html-fragment (render ctx resolved params))))

@@ -11,15 +11,14 @@
       :render   (fn [row] hiccup)
       :td-class string}    ; optional <td> class (width etc.)
 
-   View-state signals (owned by view-shell, seeded from server params):
+   View-state signals (`view-signals`, seeded on <body> by the page shell):
    gq gstatus gsort gdir gpage, plus one per extra filter. Controls mutate the
    LIVE signals then @get the grid fragment, so every action is
    position-independent across morphs (a baked ?page=2 would freeze after the
    first morph — ui-conventions.md §3). Every param value is URL-encoded: these
    strings land in hrefs AND inside single-quoted JS string literals in
    data-on:* attributes, where a raw quote is reflected XSS (Principle VI)."
-  (:require [cheshire.core :as cheshire]
-            [clojure.string :as string]
+  (:require [clojure.string :as string]
             [java-time.api :as jt]
             [mlimotte.monocle.beads.issue :as issue]
             [mlimotte.monocle.web.labels :as labels])
@@ -132,30 +131,41 @@
 ;; Shell + navigation chrome
 ;; ---------------------------------------------------------------------------
 
+(defn view-signals
+  "The view-state seed map: every signal `signal-query-js` and `view-shell`'s
+   popstate handler read, taken from the server's `params`. `extra` adds seeds
+   that are NOT filters and never reach the address — today just `gview`, which
+   tells a write which surface to redraw.
+
+   It is its own function, and NOT an attribute on `view-shell`, because a
+   Datastar signal that is READ before it is seeded is created empty, and
+   `data-signals__ifmissing` then declines to seed it (docs/decisions.md
+   2026-08-27). The nav reads all of these with `data-attr:href` and the nav is
+   rendered first, so the seed has to sit above it: the page shell puts it on
+   <body>, which is above every reader there can be."
+  [params & [filters extra]]
+  (into (merge {"gq"      (or (:q params) "")
+                "gstatus" (or (:status params) "")
+                "gsort"   (or (:sort params) "")
+                "gdir"    (or (:dir params) "")
+                "gpage"   (or (:page params) 1)}
+               extra)
+        (for [{:keys [param signal]} filters]
+          [signal (or (get params param) "")])))
+
 (defn view-shell
-  "Stable wrapper owning the view-state signals, seeded from the server's
-   current `params`. Lives OUTSIDE the grid so morphs never reset it
-   (ui-conventions.md §3). Back/forward resets the signals from the URL and
-   refetches. `filters` is a vector of {:param kw :signal str} for extra grid
-   filters — each gets its own seeded signal and popstate reset.
-   `signals` is a fixed map of extra seeds that are NOT filters and never
-   reach the address — today just `gview`, which tells a write which surface
-   to redraw. `popstate-extra` (opts) appends further JS to the popstate handler (e.g.
-   refetching a second morph target); `popstate-guard` PREFIXES it, so a
-   caller can refuse the whole restore (an unsaved-edit warning) before any
-   signal is touched."
-  [{:keys [grid-url params filters popstate-extra popstate-guard signals]} & body]
+  "Stable wrapper owning the view-state RESET: back/forward re-reads every
+   signal from the URL and refetches. Lives OUTSIDE the grid so morphs never
+   touch it (ui-conventions.md §3). The signals themselves are SEEDED by the
+   page shell, above the nav that reads them — see `view-signals`.
+
+   `filters` is a vector of {:param kw :signal str} for extra grid filters —
+   each gets its own popstate reset. `popstate-extra` (opts) appends further JS
+   to the popstate handler (e.g. refetching a second morph target);
+   `popstate-guard` PREFIXES it, so a caller can refuse the whole restore (an
+   unsaved-edit warning) before any signal is touched."
+  [{:keys [grid-url filters popstate-extra popstate-guard]} & body]
   (into [:div {"data-indicator:fetching" ""
-               :data-signals__ifmissing
-               (cheshire/generate-string
-                (into (merge {"gq"     (or (:q params) "")
-                       "gstatus" (or (:status params) "")
-                       "gsort"  (or (:sort params) "")
-                       "gdir"   (or (:dir params) "")
-                       "gpage"  (or (:page params) 1)}
-                             signals)
-                      (for [{:keys [param signal]} filters]
-                        [signal (or (get params param) "")])))
                "data-on:popstate__window"
                (str popstate-guard
                     "let p=new URLSearchParams(location.search);"

@@ -45,8 +45,13 @@
    normalized (`web/theme`). It reaches the document as an attribute on
    `<html>` and nowhere else: that one attribute selects the dark token block
    in `tokens.css` AND flips Pico, and for `\"system\"` it is absent, which is
-   the only spelling either of them reads as \"follow the OS\"."
-  [{:keys [theme]} title & body]
+   the only spelling either of them reads as \"follow the OS\".
+
+   `opts` also carries `:signals` — the page's own seeds, merged into the
+   <body> seed below. A page that owns view state passes it here rather than
+   seeding further down the document, because <body> is the one element above
+   every reader (`grid/view-signals`)."
+  [{:keys [theme signals]} title & body]
   (str
    (h/html
     (hu/raw-string "<!DOCTYPE html>")
@@ -75,15 +80,23 @@
      ;; rather than a boolean because Datastar drops an attribute whose value
      ;; is empty, which is exactly the "not dirty" state.
      ;;
-     ;; $asof/$now are the nav's freshness pair, seeded HERE — before the nav
-     ;; that reads them — so the phrase never renders from an absent signal.
-     ;; The server's clock is the browser's: Monocle binds loopback, so the
-     ;; page is always served to the machine that rendered it.
+     ;; EVERY seed the page needs is HERE, because <body> is the one element
+     ;; above every reader. Datastar CREATES a signal that an expression reads
+     ;; before anything seeded it — empty — and `__ifmissing` then declines to
+     ;; seed it, silently, for the rest of the page's life. So a seed placed
+     ;; below a reader is not late, it is dead (monocle-102).
+     ;;
+     ;; $asof/$now are the nav's freshness pair, so the phrase never renders
+     ;; from an absent signal; the server's clock is the browser's, because
+     ;; Monocle binds loopback and the page is always served to the machine
+     ;; that rendered it. `:signals` is the caller's own seed — the view state
+     ;; on the pages that have one, read by the nav's cross-page link.
      [:body.monocle-shell
       {"data-attr:data-dirty" "(($dcount||0)>0)?'1':''"
        :data-signals__ifmissing
        (let [ms (System/currentTimeMillis)]
-         (cheshire/generate-string {"asof" ms "now" ms "copied" ""}))}
+         (cheshire/generate-string
+          (merge {"asof" ms "now" ms "copied" ""} signals)))}
       [:main
        ;; The document's only h1. Visually hidden by design: the nav brand is
        ;; the visual anchor and the pages carry no printed title — but a page
@@ -521,7 +534,10 @@
         ;; share nothing, so the panel's call overlaps the grid's instead of
         ;; queueing behind it; with no issue open the panel does no I/O at all.
         panel (future (issue-panel ctx resolved params))]
-    (render-html (select-keys resolved [:theme]) "Monocle"
+    (render-html (assoc (select-keys resolved [:theme])
+                        :signals (merge (grid/view-signals params vs/extra-filters)
+                                        vs/split-signals))
+                 "Monocle"
                  (nav/top-nav selectable ws
                               (merge {:error      (:error registry)
                                       :bd-version (client/version-info
@@ -542,7 +558,6 @@
                  (create-form ctx resolved)
                  (grid/view-shell
                   {:grid-url       (grid/grid-url "/")
-                   :params         params
                    :filters        vs/extra-filters
                    ;; back/forward must restore the panel too (FR-033)
                    :popstate-extra "@get('/panel'+(location.search||''))"
@@ -559,9 +574,7 @@
                   ;; targets, so a drag survives every fragment update, and the
                   ;; custom property it writes cascades into .issue-panel.
                   [:div.issue-split
-                   {:data-signals__ifmissing
-                    (cheshire/generate-string {"panelw" 0 "pdrag" 0})
-                    "data-style" "{'--mc-panel-w': $panelw ? $panelw+'px' : ''}"
+                   {"data-style" "{'--mc-panel-w': $panelw ? $panelw+'px' : ''}"
                     "data-attr:data-resizing" "$pdrag?'1':''"}
                    (issue-grid ctx resolved params)
                    (vs/panel-resizer)

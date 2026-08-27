@@ -644,3 +644,32 @@
       (is (nil? (ready {"q" "auth"}))))
     (testing "and asking for it explicitly still works"
       (is (= "1" (ready {"q" "auth" "ready" "1"}))))))
+
+(deftest a-seed-sits-above-every-eager-reader-of-it
+  ;; monocle-102. The nav's cross-page link reads all thirteen view-state
+  ;; signals with data-attr:href, and the nav is rendered FIRST. Datastar
+  ;; creates a signal on first read, empty, so the seed that used to live on
+  ;; grid/view-shell — below the nav — found every key present and seeded
+  ;; nothing: a ?ws= deep link was silently swapped for the default workspace
+  ;; by the first row click. The seed lives on <body> now, above every reader.
+  (let [dir  (temp-workspace!)
+        html (:body (views/list-page (ctx-with-registry dir)
+                                     {:query-params {"status" "open,closed"
+                                                     "label"  "US1"
+                                                     "ws"     dir}
+                                      :cookies {}}))]
+    (is (empty? (ts/seed-order-violations html)))
+    (testing "and the pin the deep link named is what the seed carries"
+      (is (re-find (re-pattern (str "<body[^>]*&quot;gws&quot;:&quot;"
+                                    (java.util.regex.Pattern/quote dir)
+                                    "&quot;"))
+                   html))
+      (is (re-find #"<body[^>]*&quot;gstatus&quot;:&quot;open,closed&quot;" html))
+      (is (re-find #"<body[^>]*&quot;glabel&quot;:&quot;US1&quot;" html)))
+    (testing "and the view state is seeded in exactly one place"
+      ;; the create form keeps its own seed — it is above its own readers and
+      ;; shares no signal with the view state. What must not come back is a
+      ;; SECOND seed of the view state, below the nav, quietly doing nothing.
+      (is (= 1 (count (re-seq #"&quot;gws&quot;:" html))))
+      (is (= 1 (count (re-seq #"&quot;panelw&quot;:" html)))))))
+

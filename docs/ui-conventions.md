@@ -193,6 +193,15 @@ the server.
   interaction, every server-side outcome — success, conflict, error — must clear it.
 - **Map literals with runtime-equal keys throw** `Duplicate key`: never build
   `{value1 :attr1 value2 :attr2}` from form values.
+- **A signal is CREATED by the first expression that reads it, so a seed below its
+  reader is DEAD.** Datastar's signal object is a Proxy whose `get` trap writes `""`
+  for a missing key. `data-signals__ifmissing` then sees the key present and seeds
+  nothing — no console error, and the signal stays empty until some control assigns
+  it. Hiccup sorts attributes alphabetically, so putting the seed on the same element
+  does NOT save you: `data-attr:` sorts above `data-signals`. **Seed on `<body>`, via
+  `page-shell`'s `:signals`** — the one element above every reader — and let
+  `test-support/seed-order-violations` prove it on the rendered page. This cost a
+  `?ws=` deep link its workspace on the first row click (monocle-102).
 - **Keyed attributes that take no value must render an EMPTY value.** Hiccup
   renders a `true` attribute value XHTML-style (`data-indicator:fetching=
   "data-indicator:fetching"`), and Datastar v1 throws `KeyAndValueProvided` —
