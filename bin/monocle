@@ -21,7 +21,7 @@ set -euo pipefail
 
 # ── prerequisites (FR-020) — builtins only until these pass ─────────────────
 if ! command -v bd >/dev/null 2>&1; then
-  echo "error: 'bd' not found on PATH. Install beads: https://github.com/steveyegge/beads" >&2
+  echo "error: 'bd' not found on PATH. Install beads: https://github.com/gastownhall/beads" >&2
   exit 1
 fi
 if ! command -v clojure >/dev/null 2>&1; then
