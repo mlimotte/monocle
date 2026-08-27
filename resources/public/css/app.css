@@ -129,8 +129,10 @@ input.grid-filter-q,
   color: var(--mc-status-warn-fg);
 }
 
-/* the surfaces the bar navigates between (nav/page-links). The active one is
-   a <span>, not a link to itself, so it needs no pointer affordance. */
+/* the surfaces the bar navigates between (nav/page-links). Every entry is a
+   link, the active one to itself (the view reset) — so the active one keeps
+   the link colour AND the underline, or nothing says it can be clicked.
+   Weight is the only thing that marks "you are here". */
 .nav-link {
   color: var(--mc-nav-link-fg);
   font-size: var(--mc-nav-link-size);
@@ -138,9 +140,7 @@ input.grid-filter-q,
 }
 
 .nav-link-on {
-  color: var(--mc-nav-link-on-fg);
   font-weight: bold;
-  text-decoration: none;
 }
 
 .nav-warning {

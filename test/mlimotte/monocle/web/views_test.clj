@@ -45,6 +45,17 @@
    :workspace/registry no-launch-dir
    :page-size          40})
 
+(defn- ctx-with-registry
+  "`ctx`, but with a real one-entry registry file naming `dir`, so a ?ws= param
+   resolves and the nav renders its workspace-pinned links."
+  [dir]
+  (let [f (str (Files/createTempDirectory "monocle-cfg" (make-array FileAttribute 0))
+               "/monocle.json")]
+    (spit f (json/generate-string {:version 1 :workspaces [{:path dir :label "t"}]}))
+    {:beads/client       {:bd-bin missing-bd :timeout-ms 1000}
+     :workspace/registry {:file f :default-workspace "/nonexistent/x"}
+     :page-size          40}))
+
 (defn- render [hiccup] (str (h/html hiccup)))
 
 (deftest handlers-receive-the-configured-bd-client
@@ -263,21 +274,37 @@
   ;; The session cookie is written ONLY by the selector, so a bare href would
   ;; move a reader who arrived on a ?ws= deep link into a different workspace —
   ;; from a link that claims only to change page.
-  (let [dir (temp-workspace!)
-        f   (str (Files/createTempDirectory "monocle-cfg" (make-array FileAttribute 0))
-                 "/monocle.json")]
-    (spit f (json/generate-string {:version 1 :workspaces [{:path dir :label "t"}]}))
-    (let [c    {:beads/client {:bd-bin missing-bd :timeout-ms 1000}
-                :workspace/registry {:file f :default-workspace "/nonexistent/x"}
-                :page-size 40}
-          html (:body (views/list-page c {:query-params {"ws" dir} :cookies {}}))]
-      (is (re-find #"href=\"/activity\?ws=[^\"]+\"" html))
-      (testing "and the page you are on is text, not a link to itself"
-        (is (string/includes? html "aria-current=\"page\""))
-        (is (not (re-find #"<a[^>]*href=\"/\?ws=" html))))))
+  (let [dir  (temp-workspace!)
+        html (:body (views/list-page (ctx-with-registry dir)
+                                     {:query-params {"ws" dir} :cookies {}}))]
+    (is (re-find #"href=\"/activity\?ws=[^\"]+\"" html))
+    (testing "and the page you are on links to ITSELF, still the current page"
+      (is (string/includes? html "aria-current=\"page\""))
+      (is (re-find #"<a[^>]*nav-link-on[^>]*href=\"/\?ws=" html))))
   (testing "with no workspace resolved the links are still there, just bare"
     (let [html (:body (views/list-page (ctx) {:query-params {} :cookies {}}))]
       (is (string/includes? html "href=\"/activity\"")))))
+
+(deftest the-active-nav-link-is-the-reset
+  ;; monocle-h3d. A bare `/?ws=` names no filter, and view-params reads that
+  ;; SILENCE as the default view (ready work, page 1, no open record, nothing
+  ;; folded) — so the link carries no cleanup logic, only the discipline of
+  ;; carrying nothing but the workspace pin.
+  (let [dir  (temp-workspace!)
+        html (:body (views/list-page (ctx-with-registry dir)
+                                     {:query-params {"ws"        dir
+                                                     "q"         "foo"
+                                                     "status"    "closed"
+                                                     "issue"     "x-1"
+                                                     "collapsed" "x-2"
+                                                     "page"      "3"}
+                                      :cookies {}}))
+        href (second (re-find #"<a[^>]*nav-link-on[^>]*href=\"([^\"]+)\"" html))]
+    (is (some? href) "the active entry is a link")
+    (is (string/starts-with? href "/?ws="))
+    (doseq [param ["q=" "status=" "issue=" "collapsed=" "page=" "ready="]]
+      (is (not (string/includes? href param))
+          (str "the reset carries no " param)))))
 
 (deftest the-dirty-mirror-is-on-the-shell-not-a-morph-target
   ;; FR-008 / glue item 3. The beforeunload listener reads an ATTRIBUTE so the

@@ -1229,3 +1229,31 @@ build on.
 old default; both are historical records of what 001 shipped and are not edited. A first
 run is now two steps — read the URL, click it — which is the price of not taking an action
 nobody asked for.
+
+## 2026-08-27 — the active nav link is a link, and it is the reset
+
+**Decision.** `nav/page-links` renders the entry for the page you are already on as an
+`<a>` to itself (`/?ws=<path>`) rather than inert text, keeping `.nav-link-on` and
+`aria-current="page"`. Clicking it returns the surface to how the app opens: filters and
+search cleared, the side panel closed, folds expanded, `ready=1` back on, bd re-read.
+Applies to both entries — Activity's self-link is a plain refresh of the feed — and it
+also revives the Issues entry on `/issue/:id`, which passes `:page :issues` and was
+therefore dead.
+
+**Why.** The href was already being computed; the only thing between the reader and a
+clean slate was the element being a `<span>`. `views/view-params` reads a request's
+SILENCE as the default view, so the address needs no cleanup logic of its own — the
+whole change is which tag wraps the label. It is also the one action the UI lacked: the
+grid's `clear filters` is deliberately narrower (it spares `$gissue`, `$gws` and
+`$gcollapsed`, and because it fetches with every filter named-as-empty it does not
+restore the `ready` default), so nothing returned the view to its opening state.
+
+**Cost.** It is a full page load, so the dragged panel width (`$panelw`) and the scroll
+position reset along with everything else. That is right for a control meaning "start
+over", and it is why the rung-(d) alternative — a `data-on:click` clearing every signal
+in `view-signal-of`, then refetching both targets and pushing the address — was rejected:
+rung (b) already works, and the generated expression would have to track the filter
+tables forever. No `guarded-js` wrap either: a real navigation is already covered by glue
+item 3's `beforeunload` listener, and wrapping would prompt twice. The test
+`the-nav-links-pin-the-workspace-they-were-clicked-in` asserted the opposite rule
+("the page you are on is text, not a link to itself") and was inverted.

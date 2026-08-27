@@ -65,7 +65,20 @@
    [:activity "/activity" "Activity"]])
 
 (defn- page-links
-  "The page links, with the active one as text rather than a link to itself.
+  "The page links. The active one links to ITSELF, stripped back to `?ws=`.
+
+   That address names no filter, and `views/view-params` reads a request's
+   SILENCE as the default view (ready work, page 1, no search, no open record,
+   nothing folded) — so the surface you are already on is the way back to how
+   the app opens, and the link needs no cleanup logic of its own, only the
+   discipline of carrying NOTHING but the workspace pin. The grid's
+   `clear filters` stays the narrower action beside it: it spares the open
+   issue and the folds, and names every filter as empty rather than restoring
+   the `ready` default.
+
+   It is a real navigation, so glue item 3's `beforeunload` listener already
+   warns about an open editor (FR-008) — `guarded-js` is for the IN-PAGE
+   changes, and would double the prompt here.
 
    **Each link carries ?ws.** A bare href would fall back to the session cookie
    — and the cookie is written only by the selector, so a reader who arrived on
@@ -76,7 +89,10 @@
   (let [q (when-let [p (:path active)] (str "?ws=" (hu/url-encode p)))]
     (for [[k href label] pages]
       (if (= k current)
-        [:span.nav-link.nav-link-on {:aria-current "page"} label]
+        [:a.nav-link.nav-link-on
+         {:href (str href q) :aria-current "page"
+          :title (str "Reset " label " to the default view")}
+         label]
         [:a.nav-link {:href (str href q)} label]))))
 
 (defn- ws-option

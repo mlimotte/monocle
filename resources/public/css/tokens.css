@@ -311,9 +311,10 @@
   --mc-bdver-fg: var(--mc-muted-fg);
   --mc-bdver-size: var(--mc-font-size-xs);
 
-  /* nav page links */
+  /* nav page links. No separate colour for the active one: it links to itself
+     (the view reset), so it wears the link colour like the rest and is marked
+     by weight alone. */
   --mc-nav-link-fg: var(--mc-link-fg);
-  --mc-nav-link-on-fg: var(--mc-fg);
   --mc-nav-link-size: var(--mc-font-size-sm);
 
   /* the activity feed (/activity) — a dense chrono log, so it reuses the
