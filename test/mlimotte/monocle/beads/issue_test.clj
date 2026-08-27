@@ -57,6 +57,44 @@
                    [{:issue_id "x" :depends_on_id "y" :type "blocks"}]})]
       (is (not (contains? parsed :dependencies))))))
 
+(deftest dep-edges-keep-what-dependencies-drops
+  ;; monocle-8rd. The same array answers three questions; :dependencies is the
+  ;; one with nothing to render on the list path, and it stays absent there.
+  (testing "bd list's EDGE records become directed, typed edges"
+    (let [parsed (issue/parse-issue
+                  {:id "x-1" :dependencies
+                   [{:issue_id "x-1" :depends_on_id "x-2" :type "blocks"}
+                    {:issue_id "x-1" :depends_on_id "epic" :type "parent-child"}]})]
+      (is (not (contains? parsed :dependencies)) "still nothing to render")
+      (is (= [{:from "x-2" :to "x-1" :kind :blocks}
+              {:from "epic" :to "x-1" :kind :parent-child}]
+             (:dep-edges parsed)))))
+  (testing "direction: the thing depended UPON is :from, so it ranks above"
+    ;; the one thing a reader will second-guess, so it is asserted alone
+    (is (= "x-2" (-> (issue/parse-issue
+                      {:id "x-1" :dependencies
+                       [{:issue_id "x-1" :depends_on_id "x-2" :type "blocks"}]})
+                     :dep-edges first :from))))
+  (testing "bd show --long's FULL records, where the record IS the far end"
+    (is (= [{:from "x-2" :to "x-1" :kind :blocks}]
+           (:dep-edges (issue/parse-issue
+                        {:id "x-1" :dependencies
+                         [{:id "x-2" :title "B" :status "open"
+                           :dependency_type "blocks"}]})))))
+  (testing "no dependencies leaves the key absent, like every other empty"
+    (is (not (contains? (issue/parse-issue {:id "x-1"}) :dep-edges)))))
+
+(deftest dep-edges-did-not-disturb-blocked-by
+  ;; The whole risk of touching this namespace: query/ready-pred rides on
+  ;; :blocked-by, and the `ready` filter is the DEFAULT view. Same input,
+  ;; same two answers as before parse-edges existed.
+  (let [m {:id "x-1" :dependencies [{:issue_id "x-1" :depends_on_id "x-2" :type "blocks"}
+                                    {:issue_id "x-1" :depends_on_id "epic" :type "parent-child"}
+                                    {:issue_id "x-1" :depends_on_id "x-3" :type "blocks"}]}
+        parsed (issue/parse-issue m)]
+    (is (= #{"x-2" "x-3"} (:blocked-by parsed)) "parent-child still does not block")
+    (is (not (contains? parsed :dependencies)) "list edge records still render nothing")))
+
 (deftest parse-show-unwraps-the-array
   (is (= "x" (:id (issue/parse-show [{:id "x"}]))))
   (is (nil? (issue/parse-show []))))

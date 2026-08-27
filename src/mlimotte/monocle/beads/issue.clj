@@ -9,7 +9,9 @@
 
    Two source shapes, neither a superset of the other (research.md M6):
    - `bd list --json`: roll-up counts; `dependencies` are EDGE records
-     (issue_id/depends_on_id) with no id or title — dropped here.
+     (issue_id/depends_on_id) with no id or title. They carry no title to
+     render, so `:dependencies` drops them — but they ARE the workspace's
+     whole dependency graph, and `parse-edges` keeps that (monocle-8rd).
    - `bd show --long --json`: an ARRAY of one issue; relations are full
      records, reduced to :id :title :status :relation at parse time so the
      inlined descriptions never reach a renderer (FR-031)."
@@ -55,6 +57,32 @@
          (keep (fn [{:keys [id depends_on_id type dependency_type]}]
                  (when (= "blocks" (or type dependency_type))
                    (or depends_on_id id))))
+         deps)))
+
+(defn parse-edges
+  "Dependency records → the issue's OUTBOUND graph edges,
+   `[{:from id :to id :kind kw}]`, nil when there are none.
+
+   **Direction.** bd's record says `issue_id depends_on depends_on_id`, so the
+   thing depended UPON is `:from` and the thing waiting is `:to`. That is the
+   direction a reader of a drawn graph expects: a prerequisite sits above what
+   it holds up, and one rank axis then serves both edge kinds.
+
+   `:kind` is bd's own spelling, keywordised — `:blocks`, `:parent-child`, and
+   whatever else bd grows. Nothing is filtered here: a parser reports what the
+   tracker said, and the caller decides which kinds it draws (the graph page
+   ignores `:parent-child`, because `:parent` already carries the hierarchy and
+   the two are the same 96 pairs — measured 2026-08-27 against bd 1.0.3).
+
+   Both wire shapes, like `parse-blockers`: `bd list` names the far end
+   `depends_on_id` and the kind `type`; `bd show --long` names them `id` and
+   `dependency_type`, and the record IS the far end."
+  [owner-id deps]
+  (not-empty
+   (into []
+         (keep (fn [{:keys [id depends_on_id type dependency_type]}]
+                 (when-let [far (or depends_on_id id)]
+                   {:from far :to owner-id :kind (keyword (or type dependency_type))})))
          deps)))
 
 (defn parse-comments
@@ -124,21 +152,23 @@
   "One bd JSON issue object (keyword keys) → an issue map. Only keys bd
    reported appear in the result.
 
-   `:blocked-by` is the one DERIVED key and so is not in `field-specs`, which
-   is a table of what bd reports. It reads the same `dependencies` array
-   `:dependencies` does but answers a different question — which ids hold this
-   one up — and the two cannot share a spec because that table maps each bd key
-   to exactly one of ours."
+   `:blocked-by` and `:dep-edges` are the DERIVED keys and so are not in
+   `field-specs`, which is a table of what bd reports. All three read the same
+   `dependencies` array and answer different questions — what to render
+   (`:dependencies`), which ids hold this one up (`:blocked-by`), and which
+   typed edges leave it (`:dep-edges`) — and they cannot share a spec because
+   that table maps each bd key to exactly one of ours."
   [m]
-  (cond-> (reduce-kv (fn [acc bd-k [k f]]
-                       (if-some [v (get m bd-k)]
-                         (if-some [pv (f v)] (assoc acc k pv) acc)
-                         acc))
-                     {} field-specs)
-    (:dependencies m) (as-> issue
-                            (if-some [b (parse-blockers (:dependencies m))]
-                              (assoc issue :blocked-by b)
-                              issue))))
+  (let [deps    (:dependencies m)
+        blocked (parse-blockers deps)
+        edges   (parse-edges (:id m) deps)]
+    (cond-> (reduce-kv (fn [acc bd-k [k f]]
+                         (if-some [v (get m bd-k)]
+                           (if-some [pv (f v)] (assoc acc k pv) acc)
+                           acc))
+                       {} field-specs)
+      blocked (assoc :blocked-by blocked)
+      edges   (assoc :dep-edges edges))))
 
 (defn parse-list
   "`bd list --json` output (a flat array) → vector of issue maps."
