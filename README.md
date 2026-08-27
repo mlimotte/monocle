@@ -27,7 +27,7 @@ the epic in the screenshot is the one that produced this README.*
 
 | | |
 |---|---|
-| [`bd`](https://github.com/gastownhall/beads) | **built and tested against 1.0.3.** Monocle parses `bd --json` output, so a newer bd may need parser changes — 1.2.2 is current and untested here. `brew install beads` |
+| [`bd`](https://github.com/gastownhall/beads) | **1.2.2 or newer.** 1.0.3 will not work: 1.2.2 made comment inlining opt-in, and Monocle passes the `--include-comments` flag that only it accepts. `brew install beads` |
 | [Clojure CLI](https://clojure.org/guides/install_clojure) | 1.12+ |
 | A JDK | 21+ |
 

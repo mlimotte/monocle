@@ -153,11 +153,13 @@ Components are constructed there and handed to callers — no domain logic in
 `.beads/issues.jsonl`). If something needs to persist beyond a request, it is either a
 Beads write or ephemeral state in `:ui/state-store` — not a new store.
 
-**Pinned to one bd version's output.** Every parser decision in `beads/issue.clj`, and
-`config/MAX_FIELD_BYTES`, were measured against **bd 1.0.3**. Homebrew stable has since
-moved to 1.2.2 and the canonical repo is now `gastownhall/beads` — compatibility is
-unverified (`monocle-jde`). If bd's JSON shape changes, `issue.clj` is the only place
-that may need to know.
+**Pinned to one bd version's output.** Monocle requires **bd 1.2.2** and no longer
+runs against 1.0.3: 1.2.2 made comment inlining opt-in, and `client/show-issue` passes
+the `--include-comments` flag that only it accepts. If bd's JSON shape changes,
+`beads/issue.clj` is the only place that may need to know — it is a whitelist parser,
+so an ADDITIVE field cannot reach a renderer, and every 1.0.3→1.2.2 change was
+additive. `config/MAX_FIELD_BYTES` is now a deliberate cap rather than the width of
+Dolt's TEXT column; see `docs/decisions.md` 2026-08-27.
 
 **Route-table closures compile at server start**: handler *bodies* hot-reload via var
 refs (`#'views/home-page`), but changing a route's shape/options needs `(reset)`.
