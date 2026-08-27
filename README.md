@@ -9,6 +9,15 @@ wired with Integrant). **No database** — every read and write shells out to th
 CLI, so Monocle is a view onto the tracker your agents are already writing to, not a
 copy of it.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/monocle-dark.jpg">
+  <img alt="Monocle's issue list: a tree of beads with the detail panel open beside it"
+       src="docs/img/monocle-light.jpg">
+</picture>
+
+*The issue list, with the detail panel open. Monocle viewing its own tracker —
+the epic in the screenshot is the one that produced this README.*
+
 > **Status: early, and built for one person's workflow.** It works, it has tests, and
 > it is what I use daily — but it moves fast, makes no compatibility promises, and is
 > pinned to a particular `bd` version's output. Expect to read some source. Issues and
