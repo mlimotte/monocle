@@ -83,10 +83,19 @@
 
 (def MAX_FIELD_BYTES
   "Ceiling for a long-form field (description, design, acceptance, notes),
-   in UTF-8 bytes. 65535 is the width of Dolt's TEXT column, measured against
-   bd 1.0.3 (002 research M2) — NOT ARG_MAX: 60 000 characters through argv
-   succeed, and `--body-file -` hits the same wall at the same size, so stdin
-   would not raise it (002 research D7). The write path checks length before
-   invoking bd, so a raw `Error 1105: string … too long` never reaches the
-   user. The literal lives here and nowhere else."
+   in UTF-8 bytes. The write path checks length before invoking bd, so a raw
+   `Error 1105: string … too long` never reaches the user. The literal lives
+   here and nowhere else.
+
+   65535 was the width of Dolt's TEXT column, measured against bd 1.0.3 (002
+   research M2) — NOT ARG_MAX: 60 000 characters through argv succeed, and
+   `--body-file -` hit the same wall at the same size, so stdin would not
+   raise it (002 research D7).
+
+   **That is no longer what the number means.** Re-measured 2026-08-27 against
+   bd 1.2.2 / Dolt 2.3.1: 65536 bytes are accepted, and so are 1 000 000 —
+   the column widened. 65535 is kept as a deliberate cap rather than raised
+   blindly, because past roughly a megabyte the binding constraint becomes
+   ARG_MAX, which fails far more rudely than our own message does. Whether to
+   raise it, and to what, is monocle-jde."
   (or (some-> (cget :monocle-max-field-bytes) str Integer/parseInt) 65535))

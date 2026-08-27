@@ -28,7 +28,7 @@
   ;; bd (cobra) parses flags in ANY position, so an id of --db=/other.db would
   ;; point bd at another database — `--` makes every id positional
   (testing "show"
-    (is (= ["show" "--long" "--json" "--" "mono-1"]
+    (is (= ["show" "--long" "--include-comments" "--json" "--" "mono-1"]
            (rest (:cmd (client/show-issue missing-bd "." "mono-1"))))))
   (testing "comments"
     (is (= ["comments" "--json" "--" "mono-1"]

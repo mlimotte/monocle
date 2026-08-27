@@ -1417,3 +1417,39 @@ uses it — `split-signals` carries a docstring saying why. The invariant is onl
 the eager/lazy attribute split in the checker: `data-on:*` is excluded as lazy, and a
 future Datastar plugin that evaluates at load without matching `data-` + a bare name
 would slip past it.
+
+## 2026-08-27 — bd 1.2.2: comment inlining became opt-in, and the field ceiling moved
+
+**Decision.** `client/show-issue` passes `--include-comments`. Monocle now requires
+**bd 1.2.2** and no longer runs against 1.0.3.
+
+**Why.** bd 1.2.2 stopped inlining the `comments` array in `bd show --long --json`:
+it returns `comment_count` and omits `comments` entirely. The panel reads its
+conversation from that inline array, so under 1.2.2 every issue rendered as having no
+comments — not as unread, as *absent*. `--include-comments` restores a byte-identical
+array, so `parse-comments` is untouched, and it still costs ONE fork, which is why it
+beats the obvious alternative of calling `bd comments` separately whenever
+`comment_count` is positive. The flag does not exist in 1.0.3, so this is the release
+that drops it; the README and `CLAUDE.md` say 1.2.2 now.
+
+The `client/comments` oracle earned itself here. Its docstring predicted this exact
+failure — "if bd stops inlining, that test fails instead of the panel quietly showing
+no comments" — and that is what happened: six `^:integration` failures named the
+regression the moment the binary changed, and no unit test could have, because the
+whole point is what the real `bd` returns.
+
+**Cost.** `MAX_FIELD_BYTES` no longer means what its name implies. 65535 was the width
+of Dolt's TEXT column (002 research M2); re-measured against bd 1.2.2 / Dolt 2.3.1,
+65536 bytes are accepted and so are 1 000 000 — the column widened. The constant is
+kept at 65535 as a deliberate cap rather than raised blindly, because past roughly a
+megabyte the binding constraint becomes ARG_MAX, which fails far more rudely than our
+own pre-check message. The `^:integration` assertion that bd refuses 65536 was
+INVERTED rather than deleted, so the new measurement is recorded where the old one
+was. What the value should actually be is `monocle-jde`.
+
+Upgrading also moved the Dolt dependency to 2.3.1 and required `bd migrate` to lift
+the stored schema version from 1.0.3 to 1.2.2. A separate casualty of going public:
+`bd doctor` reported the repo fingerprint as belonging to a different repository,
+because adding the GitHub remote changed the URL the fingerprint is derived from
+(`62fd069b` → `014977c1`). `bd migrate --update-repo-id` is the documented remedy and
+is safe here only because no other clone of the Dolt database exists.

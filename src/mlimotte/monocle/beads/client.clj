@@ -93,14 +93,26 @@
   (run client dir ["list" "--all" "--json" "-n" "0"]))
 
 (defn show-issue
-  "One issue with relations — `bd show --long --json -- <id>`. `--long` is
-   mandatory: without it bd omits acceptance_criteria, labels, parent,
-   started_at, close_reason, closed_at. An unknown id comes back as
-   `:kind :not-found` (FR-035), classified here rather than by the caller."
+  "One issue with relations — `bd show --long --include-comments --json -- <id>`.
+
+   `--long` is mandatory: without it bd omits acceptance_criteria, labels,
+   parent, started_at, close_reason, closed_at.
+
+   `--include-comments` is mandatory as of **bd 1.2.2**, which made comment
+   inlining OPT-IN. Under 1.0.3 `--long` inlined the array; 1.2.2 returns
+   `comment_count` and omits `comments` entirely, so the panel rendered an
+   issue's conversation as absent rather than as unread. The flag restores the
+   identical shape — `parse-comments` is unchanged — and still costs one fork,
+   which is why this beats calling `bd comments` separately. It is accepted by
+   1.2.2 only, so this is the release that drops 1.0.3.
+
+   An unknown id comes back as `:kind :not-found` (FR-035), classified here
+   rather than by the caller."
   [client dir id]
   (if-not (valid-id? id)
     (malformed-id id)
-    (let [res (run client dir ["show" "--long" "--json" "--" (str id)])]
+    (let [res (run client dir ["show" "--long" "--include-comments" "--json"
+                               "--" (str id)])]
       (cond-> res
         (and (= :exit (:kind res))
              (re-find not-found-re (str (:stderr res))))

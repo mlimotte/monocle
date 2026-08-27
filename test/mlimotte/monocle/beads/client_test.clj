@@ -227,16 +227,17 @@
         (is (= :invalid (:outcome res)))
         (is (re-find #"65536 bytes" (str (:message res))))
         (is (nil? (:cmd res)))))
-    (testing "and the tracker agrees about where the wall is — but says so badly"
-      ;; With no ceiling configured the write reaches bd, which answers with
-      ;; `Error 1105: string 'xxx…' too long` as STDERR PROSE (not the JSON
-      ;; error object a validation failure uses), quoting the whole value back.
-      ;; It classifies as :failed rather than :invalid; both keep the user's
-      ;; text on screen, so the only loss is the wording — which is exactly
-      ;; what the pre-check exists to fix.
+    (testing "the tracker's own wall MOVED — our ceiling is now policy, not a mirror"
+      ;; Under bd 1.0.3 this write reached bd and came back
+      ;; `Error 1105: string 'xxx…' too long` — the Dolt TEXT column at 65535,
+      ;; which is where MAX_FIELD_BYTES got its value (research M2).
+      ;;
+      ;; Measured again 2026-08-27 against bd 1.2.2 / Dolt 2.3.1: 65536 bytes
+      ;; are ACCEPTED, and so are 1 000 000. The column widened, so 65535 no
+      ;; longer describes the tracker — it is a deliberate cap of ours that
+      ;; bd would not impose. This assertion is INVERTED from what it was;
+      ;; the pre-check above is what still carries the feature's value.
       (let [res (client/update-issue! (dissoc c :max-field-bytes) dir id :notes
                                       (apply str (repeat 65536 "x")))]
-        (is (not= :written (:outcome res)))
-        (is (re-find #"Error 1105" (str (:message res))))
-        (is (<= (count (:message res)) 401)
-            "and the message is capped — bd quotes the whole 65 KB value back")))))
+        (is (= :written (:outcome res))
+            "bd 1.2.2 takes what bd 1.0.3 refused")))))
