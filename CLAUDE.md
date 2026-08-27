@@ -2,8 +2,18 @@
 
 This file provides instructions and context for AI coding agents working on this project.
 
-Monocle is a **viewer for Beads** — a small server-rendered Clojure web app
-(`mlimotte.monocle.*`). No database.
+Monocle is a **web UI for Beads** — a small server-rendered Clojure web app
+(`mlimotte.monocle.*`). It READS AND WRITES the tracker, entirely by shelling out to
+the `bd` CLI. No database.
+
+**This repository is public**: `github.com/mlimotte/monocle`, MIT. That changes one
+thing about how you work here — `.beads/issues.jsonl` is a TRACKED file, and `bd`
+exports issue titles, descriptions, design notes, acceptance criteria, close reasons,
+comment bodies, and `bd remember` memories into it. Everything you write through `bd`
+is published on the maintainer's next push. Do not put in a bead what should not be on
+the internet: another project's data, paths or hostnames from a private workspace, or
+anything resembling a credential. (The Dolt database itself, `.beads/dolt/`, is
+git-ignored and stays local — the JSONL snapshot is the part that travels.)
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ca08a54f -->
 ## Beads Issue Tracker
@@ -28,7 +38,7 @@ bd close <id>         # Complete work
 ## Session Completion
 
 **When ending a work session**, complete the steps below. See **Version Control**
-immediately after this block — **this project has no remote and does not push.**
+immediately after this block — **agents do not push here; the maintainer does.**
 
 **WORKFLOW:**
 
@@ -53,19 +63,22 @@ immediately after this block — **this project has no remote and does not push.
 This repo is **jujutsu (`jj`)**, colocated with git. Use `jj`, not bare `git`, for
 commits/status/branching.
 
-**There is no remote.** Nothing to push, nothing to pull. Never run `jj git push`,
-`git push`, `git remote add`, or `bd dolt push`, and do not offer to at session end.
+**There IS a remote, and you never push to it.** `origin` is
+`github.com/mlimotte/monocle` (public, since 2026-08-27). The maintainer lands work
+and pushes themselves. So:
 
-**Never move `main`.** The maintainer lands work themselves. Stack commits on top of
-the working copy and stop there — unpushed work is the expected end state, not an
-incomplete session.
+- Never run `jj git push`, `git push`, or `bd dolt push`, and do not offer to at
+  session end. Unpushed work is the expected end state, not an incomplete session.
+- Never move `main`, or any other shared bookmark, onto your work.
+- Stack described commits on top of the working copy and stop there.
 
 **Detached HEAD is normal.** jj keeps git's HEAD detached, so `git branch --show-current`
 is empty and `git status` looks alarming. Don't "fix" it — read state with `jj st` / `jj log`.
 
 **bd does no git operations here** (`no-git-ops: true` in `.beads/config.yaml`): no
 auto-commits, no hooks, no push. The local Dolt database IS the tracker's source of
-truth; `.beads/issues.jsonl` is a snapshot that rides along in ordinary commits.
+truth; `.beads/issues.jsonl` is a snapshot that rides along in ordinary commits — and
+is public, per the warning at the top of this file.
 
 Before editing files, check whether you are already on an empty, undescribed commit
 (`jj log -n 1`). If so, `jj describe -m "…"`; otherwise `jj new -m "…"` first. Never
@@ -105,10 +118,19 @@ One process, one composition root.
 
 | Namespace | Job |
 |---|---|
+| `mlimotte.monocle.main` | Production entry point for `bin/monocle`: logging, start the system, block. Development uses `integrant.repl` via `dev/user.clj` instead |
 | `mlimotte.monocle.system` | Integrant graph (`load-config`) + `init-key`/`halt-key!` for every component; telemere logging setup |
 | `mlimotte.monocle.config` | Every path/port/env value; nothing else hardcodes one. The PATH of the user config file, not its contents |
 | `mlimotte.monocle.server` | http-kit + reitit route table; the `:http/server` component |
+| `mlimotte.monocle.workspace` | The user's config file (`local/monocle.json`) and the workspace identity rules. The ONE place that parses or writes it; `add-workspace!` rewrites ONLY the `workspaces` key |
+| `mlimotte.monocle.beads.client` | The `bd` process boundary: invoke bd in a workspace via babashka.process under a hard timeout. The workspace is selected ENTIRELY by `:dir`; `--db` is deliberately never used |
+| `mlimotte.monocle.beads.issue` | The ONLY parser of bd's JSON. A change in bd's output shape must break HERE and nowhere else |
+| `mlimotte.monocle.beads.tree` | Flat bd list → `:children`/`:depth`. bd's JSON is always flat — `--tree` affects only human output |
+| `mlimotte.monocle.beads.query` | Filter, sort, and page the assembled tree. Sorting and paging apply to TOP-LEVEL issues only; a subtree is never split across a page boundary |
 | `mlimotte.monocle.web.views` | Page shell + server-rendered pages (hiccup); the `#notice` region |
+| `mlimotte.monocle.web.nav` | Top nav: brand, freshness stamp, bd version, workspace selector. Lives OUTSIDE every morph target so it survives fragment updates and stays usable in an error state |
+| `mlimotte.monocle.web.grid` | Generic column-spec-driven read-only Datastar grid; inline styles became `app.css` class hooks |
+| `mlimotte.monocle.web.issue-panel` | One issue's full detail — the `#issue-panel` morph target AND the body of `/issue/:id`, same renderer. Owns the `hiddenFields` vocabulary |
 | `mlimotte.monocle.beads.activity` | The workspace activity log: `.beads/interactions.jsonl` parsed, ordered, capped. The ONE file read that is not a `bd` invocation, and the record of which three fields bd actually logs there |
 | `mlimotte.monocle.web.activity` | `/activity` — the feed page. No fetches, no signals, no morph target; every control is an `<a href>` |
 | `mlimotte.monocle.web.editors` | Click-to-edit **rendering**: signal naming, the field classification, the one function that stamps a field's four states. Knows nothing about `bd` |
@@ -127,6 +149,12 @@ Components are constructed there and handed to callers — no domain logic in
 `.beads/issues.jsonl`). If something needs to persist beyond a request, it is either a
 Beads write or ephemeral state in `:ui/state-store` — not a new store.
 
+**Pinned to one bd version's output.** Every parser decision in `beads/issue.clj`, and
+`config/MAX_FIELD_BYTES`, were measured against **bd 1.0.3**. Homebrew stable has since
+moved to 1.2.2 and the canonical repo is now `gastownhall/beads` — compatibility is
+unverified (`monocle-jde`). If bd's JSON shape changes, `issue.clj` is the only place
+that may need to know.
+
 **Route-table closures compile at server start**: handler *bodies* hot-reload via var
 refs (`#'views/home-page`), but changing a route's shape/options needs `(reset)`.
 
@@ -134,10 +162,19 @@ refs (`#'views/home-page`), but changing a route's shape/options needs `(reset)`
 
 | File | Status | Use it for |
 |---|---|---|
+| `README.md` | **maintained**, PUBLIC-FACING | What a stranger needs: prerequisites, `bin/monocle`, every user-config key, the env table. Keep it in step with `config.clj` and `issue-panel/hideable` |
 | `docs/ui-conventions.md` | **maintained** | The UI decision ladder, Datastar patterns, JS budget, CSS rules |
 | `docs/decisions.md` | **maintained**, append-only | Why something is the way it is; what was tried and rejected |
 | `.specify/memory/constitution.md` | **maintained** | Binding architectural principles; the Constitution Check gates in `.specify/templates/plan-template.md` |
 | namespace docstrings | **maintained** | What a namespace does — the authoritative answer |
+| `specs/00N-*/` | historical | What a feature was specified to do. FR numbers cited across the code point here. Not updated after the fact |
+
+**The README is the one document with an outside audience.** A change to a config key,
+a default in `config.clj`, or the `hiddenFields` vocabulary is not finished until the
+README says so.
+
+CI runs `clojure -M:test` on push and PR (`.github/workflows/test.yml`). The
+`^:integration` tests are excluded there — they shell out to a real `bd`.
 
 - **Prefer namespace docstrings over new prose files.** They rot visibly, inside the
   diff that changed the code. Every namespace in `src/` has one; keep it that way.

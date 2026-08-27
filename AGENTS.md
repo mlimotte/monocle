@@ -11,8 +11,13 @@ bd update <id> --claim  # Claim work atomically
 bd close <id>         # Complete work
 ```
 
-There is **no remote** — no `bd dolt push`, no `git push`. See **Version Control**
-at the bottom of this file, and `CLAUDE.md`.
+**This repo is public** (`github.com/mlimotte/monocle`, MIT) and `.beads/issues.jsonl`
+is a tracked file — so every issue field, comment body, and `bd remember` memory you
+write is published on the maintainer's next push. Don't put anything in a bead that
+shouldn't be on the internet.
+
+**You never push.** The maintainer does. See **Version Control** at the bottom of this
+file, and `CLAUDE.md`.
 
 ## Non-Interactive Shell Commands
 
@@ -61,7 +66,7 @@ bd close <id>         # Complete work
 ## Session Completion
 
 **When ending a work session**, complete the steps below. See **Version Control**
-immediately after this block — **this project has no remote and does not push.**
+immediately after this block — **agents do not push here; the maintainer does.**
 
 **WORKFLOW:**
 
@@ -86,17 +91,19 @@ immediately after this block — **this project has no remote and does not push.
 This repo is **jujutsu (`jj`)**, colocated with git. Use `jj`, not bare `git`, for
 commits/status/branching.
 
-- **There is no remote.** Never run `jj git push`, `git push`, `git remote add`, or
-  `bd dolt push`, and do not offer to at session end. Unpushed work is the expected
-  end state.
-- **Never move `main`.** Stack commits on top of the working copy and stop.
+- **There IS a remote (`origin`, public GitHub) and you never push to it.** Never run
+  `jj git push`, `git push`, or `bd dolt push`, and do not offer to at session end.
+  Unpushed work is the expected end state, not an incomplete session.
+- **Never move `main`**, or any other shared bookmark, onto your work. Stack commits
+  on top of the working copy and stop.
 - **Detached HEAD is normal** under jj — read state with `jj st` / `jj log`, not
   `git status`. Don't "fix" it.
 - Before editing: `jj log -n 1`; if the working copy is `(empty) (no description set)`,
   `jj describe -m "…"`, otherwise `jj new -m "…"` first.
 - **bd does no git operations here** (`no-git-ops: true` in `.beads/config.yaml`): the
   local Dolt DB is the tracker's source of truth and `.beads/issues.jsonl` rides along
-  in ordinary commits.
+  in ordinary commits — which is what makes bead content public. `.beads/dolt/` itself
+  is git-ignored and stays local.
 
 Full project instructions — build/test, architecture, UI and style conventions —
 are in `CLAUDE.md`.
