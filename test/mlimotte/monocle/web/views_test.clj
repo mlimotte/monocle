@@ -15,6 +15,7 @@
             [mlimotte.monocle.web.editors :as editors]
             [mlimotte.monocle.web.grid :as grid]
             [mlimotte.monocle.web.views :as views]
+            [mlimotte.monocle.web.viewstate :as vs]
             [mlimotte.monocle.workspace :as workspace])
   (:import (java.nio.file Files)
            (java.nio.file.attribute FileAttribute)))
@@ -103,7 +104,7 @@
   ;; tail. Both groups are <optgroup>s: position alone does not say why the
   ;; first two are first.
   (let [issues [{:labels ["zebra" "polish"]} {:labels ["apple"]}]
-        html   (render (#'views/toolbar {:page 1} issues
+        html   (render (#'vs/toolbar "/" {:page 1} issues
                                         {:statuses ["open"] :match-count 2
                                          :pinned [{:name "polish"} {:name "flaky"}]}))
         pinned (second (re-find #"<optgroup label=\"Pinned\">(.*?)</optgroup>" html))]
@@ -114,7 +115,7 @@
     (is (= 1 (count (re-seq #"value=\"polish\"" html)))
         "a pinned label is not repeated in the in-use group"))
   (testing "with nothing configured the chooser is the flat list it always was"
-    (let [html (render (#'views/toolbar {:page 1} [{:labels ["apple"]}]
+    (let [html (render (#'vs/toolbar "/" {:page 1} [{:labels ["apple"]}]
                                         {:statuses ["open"] :match-count 1}))]
       (is (not (string/includes? html "optgroup label=\"Pinned\"")))
       (is (string/includes? html "value=\"apple\"")))))
@@ -188,17 +189,17 @@
   ;; FR-023. The action, the toolbar, and the active-filter line all derive from
   ;; filter-params, so a filter added there cannot be missed by one of them —
   ;; and the open issue and workspace pin are not filters.
-  (let [js @#'views/clear-filters-js]
-    (doseq [{:keys [signal]} views/filter-params]
+  (let [js (vs/clear-filters-js "/")]
+    (doseq [{:keys [signal]} vs/filter-params]
       (is (string/includes? js (str "$" signal "='';")) signal))
     (is (not (string/includes? js "$gissue='';")) "the open issue survives")
     (is (not (string/includes? js "$gws='';")) "the workspace pin survives")
     (is (not (string/includes? js "$gcollapsed='';")) "folded subtrees survive"))
   (testing "and every filter rides the fetch query string"
     (is (= #{:ready :type :priority :assignee :label :issue :ws :collapsed}
-           (set (map :param views/extra-filters)))
+           (set (map :param vs/extra-filters)))
         "engine-owned q/status excluded; issue, ws and collapse carried")
-    (is (every? (comp seq :signal) views/extra-filters))))
+    (is (every? (comp seq :signal) vs/extra-filters))))
 
 (deftest every-page-has-one-h1
   ;; The visible title was removed by design; a document with no h1 leaves
@@ -346,8 +347,8 @@
   ;; FR-008's declarative half: row activation, panel dismiss, browser back and
   ;; the workspace switch all morph an open editor away, so each warns first.
   ;; Only the page-UNLOAD case needs real JS (glue item 3).
-  (let [row     (#'views/open-issue-js "mono-1")
-        dismiss @#'views/dismiss-js
+  (let [row     (#'vs/open-issue-js "mono-1")
+        dismiss vs/dismiss-js
         html    (:body (views/list-page (ctx) {:query-params {} :cookies {}}))]
     (doseq [[label js] [["row activation" row] ["panel dismiss" dismiss]]]
       (is (string/includes? js "$dcount") label)
@@ -377,8 +378,8 @@
 (deftest the-status-param-round-trips-through-the-checkbox-row
   ;; Status is the one filter that is a SET, so the control is a row of boxes
   ;; and the param must survive the trip out to them and back.
-  (let [set-of  #'views/status-set
-        value-of #'views/status-value]
+  (let [set-of  #'vs/status-set
+        value-of #'vs/status-value]
     (testing "the two named sets keep their short spellings"
       (is (= "" (value-of (set-of "" vocab) vocab)) "bd's default: all but closed")
       (is (= "all" (value-of (set-of "all" vocab) vocab)))
@@ -390,9 +391,9 @@
       (is (= "open,blocked" (value-of (set-of "blocked,open" vocab) vocab))
           "and it is canonicalised into vocabulary order"))
     (testing "nothing ticked is NOT blank — blank is the default set, its opposite"
-      (is (= @#'views/no-status (value-of #{} vocab)))
+      (is (= @#'vs/no-status (value-of #{} vocab)))
       (is (not= "" (value-of #{} vocab)))
-      (is (not-any? (query/status-pred @#'views/no-status)
+      (is (not-any? (query/status-pred @#'vs/no-status)
                     (map #(hash-map :status %) vocab))
           "so the predicate the grid filters with matches no issue")
       (is (some (query/status-pred "") (map #(hash-map :status %) vocab))
@@ -405,7 +406,7 @@
   ;; does not work the new set out itself. And §8: the id encodes identity AND
   ;; state, so a re-render REPLACES a box the user already clicked rather than
   ;; morphing an attribute that no longer matches the property.
-  (let [html (render (#'views/status-checks {:status ""} vocab))]
+  (let [html (render (#'vs/status-checks "/" {:status ""} vocab))]
     (is (string/includes? html "id=\"st-open-1\"") "ticked by default")
     (is (string/includes? html "id=\"st-closed-0\"") "closed is not")
     (is (string/includes? html "checked=\"checked\""))
@@ -418,7 +419,7 @@
       (is (string/includes? html "type=\"hidden\""))
       (is (string/includes? html "name=\"status\""))))
   (testing "and a set with nothing in it re-renders with every box clear"
-    (let [html (render (#'views/status-checks {:status @#'views/no-status} vocab))]
+    (let [html (render (#'vs/status-checks "/" {:status @#'vs/no-status} vocab))]
       (is (not (string/includes? html "checked")))
       (is (string/includes? html "id=\"st-open-0\"")))))
 
@@ -448,10 +449,10 @@
 (deftest folded-subtrees-ride-the-view-state-but-are-not-a-filter
   ;; They live in the address like sort and page do, so a reload or a shared
   ;; link restores the same shape — but "clear filters" must not unfold them.
-  (is (= "gcollapsed" (get @#'views/view-signal-of :collapsed))
-      "so a write that refreshes the list keeps the folds (views/signal-params)")
-  (is (= "a,b" (:collapsed (views/view-params {:query-params {"collapsed" "a,b"}}))))
-  (is (nil? (:collapsed (views/view-params {:query-params {"collapsed" "  "}})))
+  (is (= "gcollapsed" (get @#'vs/view-signal-of :collapsed))
+      "so a write that refreshes the list keeps the folds (vs/signal-params)")
+  (is (= "a,b" (:collapsed (vs/view-params {:query-params {"collapsed" "a,b"}}))))
+  (is (nil? (:collapsed (vs/view-params {:query-params {"collapsed" "  "}})))
       "blank is absent, not a fold of the empty id")
   (is (= ["a" "b"] (#'views/collapsed-list {:collapsed "a,,b"}))
       "a stray separator is not an id")
@@ -462,7 +463,7 @@
   ;; licenses an inline style for a data-driven width. The signals live on the
   ;; split, which no fragment replaces, so a drag survives every refetch.
   (let [html (:body (views/list-page (ctx) {:query-params {} :cookies {}}))
-        bar  (render (#'views/panel-resizer))]
+        bar  (render (#'vs/panel-resizer))]
     (is (string/includes? html "issue-split"))
     (is (re-find #"class=\"issue-split\"[^>]*data-style" html))
     (is (re-find #"class=\"issue-split\"[^>]*--mc-panel-w" html))
@@ -489,7 +490,7 @@
     (is (re-find #"<body[^>]*&quot;now&quot;" html)))
   (testing "and every grid fetch re-stamps it, because every grid fetch re-reads bd"
     (is (string/includes? (grid/fetch-js "/" "" []) "$asof=Date.now();"))
-    (is (string/includes? @#'views/clear-filters-js "$asof=Date.now();"))))
+    (is (string/includes? (vs/clear-filters-js "/") "$asof=Date.now();"))))
 
 ;; ── the search box: trimming, and an id as a jump ───────────────────────────
 
@@ -498,7 +499,7 @@
   ;; hand-edited address — and untrimmed it makes a filter match nothing, an id
   ;; fail to be recognised as one, and %20 ride in the canonical query string
   ;; for the rest of the session.
-  (let [p (views/view-params {:query-params {"q" "  thread-xyz  " "status" " open "
+  (let [p (vs/view-params {:query-params {"q" "  thread-xyz  " "status" " open "
                                              "label" "   " "assignee" "\tmarc\n"}})]
     (is (= "thread-xyz" (:q p)))
     (is (= "open" (:status p)))
@@ -509,7 +510,7 @@
   ;; Listing `status=open` beside a closed issue the jump reached is worse than
   ;; saying nothing — the filters are not what produced this row.
   (let [params {:page 1 :q "mc-9" :status "open"}
-        html   (render (#'views/toolbar params []
+        html   (render (#'vs/toolbar "/" params []
                                         {:statuses ["open"] :match-count 1
                                          :jump {:id "mc-9" :status "closed"}}))]
     (is (string/includes? html "Jumped to"))
@@ -517,7 +518,7 @@
     (is (not (string/includes? html "Active filters")))
     (is (string/includes? html "clear filters") "and the way out is still offered"))
   (testing "with no jump the ordinary line is unchanged"
-    (let [html (render (#'views/toolbar {:page 1 :status "open"} []
+    (let [html (render (#'vs/toolbar "/" {:page 1 :status "open"} []
                                         {:statuses ["open"] :match-count 3}))]
       (is (string/includes? html "Active filters"))
       (is (not (string/includes? html "Jumped to"))))))
@@ -525,7 +526,7 @@
 ;; ── narrowing to one issue opens it ─────────────────────────────────────────
 
 (deftest the-auto-open-element-moves-a-server-chosen-id-and-nothing-else
-  (let [html (render (#'views/auto-open-single "mc-9"))]
+  (let [html (render (#'vs/auto-open-single "mc-9"))]
     (is (string/includes? html "data-init"))
     (is (string/includes? html "$gissue=&quot;mc-9&quot;")
         "the id enters the JS context as a JSON literal (Principle VI)")
@@ -536,7 +537,7 @@
         "a one-shot consumes itself, AFTER the fetch — an identical element
          re-delivered by a morph would otherwise never run again"))
   (testing "an id with a quote in it cannot break out of the expression"
-    (is (string/includes? (render (#'views/auto-open-single "a\"b"))
+    (is (string/includes? (render (#'vs/auto-open-single "a\"b"))
                           "$gissue=&quot;a\\&quot;b&quot;"))))
 
 (deftest effects-ride-inside-the-morph-target
@@ -551,16 +552,16 @@
 ;; ── copying an issue id ─────────────────────────────────────────────────────
 
 (deftest copying-an-id-is-a-literal-a-message-and-nothing-else
-  (let [js (views/copy-id-js "mc-9")]
+  (let [js (vs/copy-id-js "mc-9")]
     (is (string/includes? js "navigator.clipboard.writeText(\"mc-9\")"))
     (is (string/includes? js "$copied=\"Copied mc-9\""))
     (is (string/includes? js "setTimeout") "no round-trip will clear it")
     (testing "the failure path is handled — a silent no-op looks like success"
       (is (string/includes? js "Could not copy mc-9"))))
   (testing "the id is JSON-encoded into the JS context (Principle VI)"
-    (is (string/includes? (views/copy-id-js "a\"b") "writeText(\"a\\\"b\")")))
+    (is (string/includes? (vs/copy-id-js "a\"b") "writeText(\"a\\\"b\")")))
   (testing "Option is the modifier a browser gives no click meaning to"
-    (let [row (#'views/open-issue-js "mc-9")]
+    (let [row (#'vs/open-issue-js "mc-9")]
       (is (string/includes? row "evt.altKey"))
       (is (string/includes? row "clipboard"))
       (is (string/includes? row "ctrlKey||evt.metaKey||evt.shiftKey")
@@ -596,7 +597,7 @@
 ;; ── the ready filter ────────────────────────────────────────────────────────
 
 (deftest ready-leads-the-status-row-and-toggles-through-one-signal
-  (let [html (render (#'views/status-checks {:status ""} vocab))]
+  (let [html (render (#'vs/status-checks "/" {:status ""} vocab))]
     (is (string/includes? html "id=\"st-ready-0\"") "off by default")
     (is (string/includes? html "ready-check") "and set apart from the statuses")
     (testing "its toggle moves a literal into the one signal (§1)"
@@ -604,7 +605,7 @@
     (testing "the no-JS GET fallback carries it too"
       (is (string/includes? html "name=\"ready\""))))
   (testing "and unticking it clears the signal rather than inventing a value"
-    (let [html (render (#'views/status-checks {:status "" :ready "1"} vocab))]
+    (let [html (render (#'vs/status-checks "/" {:status "" :ready "1"} vocab))]
       (is (string/includes? html "id=\"st-ready-1\""))
       (is (string/includes? html "$gready=&quot;&quot;;")))))
 
@@ -613,8 +614,8 @@
   ;; subtract from a set that is already narrower — a click that silently does
   ;; nothing. Disabled and dimmed, never hidden: the set that comes back when
   ;; ready is unticked has to stay readable.
-  (let [off (render (#'views/status-checks {:status ""} vocab))
-        on  (render (#'views/status-checks {:status "" :ready "1"} vocab))]
+  (let [off (render (#'vs/status-checks "/" {:status ""} vocab))
+        on  (render (#'vs/status-checks "/" {:status "" :ready "1"} vocab))]
     (is (not (string/includes? off "disabled")))
     (is (string/includes? on "disabled"))
     (is (string/includes? on "status-boxes-off"))
@@ -625,7 +626,7 @@
 
 (deftest ready-is-a-flag-in-the-active-filter-line-and-swallows-status
   (let [line (fn [params]
-               (render (#'views/toolbar params [] {:statuses vocab :match-count 3})))]
+               (render (#'vs/toolbar "/" params [] {:statuses vocab :match-count 3})))]
     (testing "a flag prints its label alone, not `ready work1`"
       (let [html (line {:ready "1"})]
         (is (string/includes? html "ready work"))
@@ -639,7 +640,7 @@
       (is (string/includes? (line {:status "all"}) "status=all")))))
 
 (deftest no-ready-work-is-an-answer-not-a-filter-mistake
-  (let [empty-state #'views/empty-state]
+  (let [empty-state (partial #'vs/empty-state "/")]
     (is (string/includes? (render (empty-state {:ready "1"})) "No ready work"))
     (is (not (string/includes? (render (empty-state {:ready "1"})) "clear filters"))
         "there is nothing to undo — an empty ready view is a real answer")
@@ -651,7 +652,7 @@
       (is (string/includes? (render (empty-state {:type "bug"})) "Filters are hiding")))))
 
 (deftest ready-is-canonicalised-where-it-enters
-  (let [p #(:ready (views/view-params {:query-params {"ready" %}}))]
+  (let [p #(:ready (vs/view-params {:query-params {"ready" %}}))]
     (is (= "1" (p "1")))
     (is (= "1" (p "true")) "any non-blank means on, and leaves as the one spelling")
     (is (= "1" (p " yes ")))
@@ -661,7 +662,7 @@
   ;; The app opens on the question a tracker is opened to answer. A request
   ;; that names no filter at all — a bare `/` — gets ready work; one that names
   ;; any filter is taken at its word.
-  (let [ready #(:ready (views/view-params {:query-params %}))]
+  (let [ready #(:ready (vs/view-params {:query-params %}))]
     (is (= "1" (ready {})) "a bare / opens on ready work")
     (is (= "1" (ready {"page" "2" "ws" "/tmp/x" "issue" "monocle-1"}))
         "and so does one carrying only non-filter params")

@@ -29,7 +29,8 @@
             [mlimotte.monocle.web.datastar :as datastar]
             [mlimotte.monocle.web.editors :as editors]
             [mlimotte.monocle.web.issue-panel :as panel]
-            [mlimotte.monocle.web.views :as views]))
+            [mlimotte.monocle.web.views :as views]
+            [mlimotte.monocle.web.viewstate :as vs]))
 
 ;; ---------------------------------------------------------------------------
 ;; Request shape
@@ -430,7 +431,7 @@
                (prompt (or (:message res) "The close failed."))
                ;; the view state comes from the SIGNALS, which ride on every
                ;; request — the close URL names the issue, not the view
-               (let [params (assoc (views/signal-params signals) :ws (:path ws))]
+               (let [params (assoc (vs/signal-params signals) :ws (:path ws))]
                  (if standalone?
                    ;; FR-029: no list and no dismissible panel here — the page
                    ;; re-renders in place, showing the closed status, the
@@ -604,7 +605,7 @@
                {:element (create-form-for ctx resolved (:labels d)
                                           (or (:message res) "The create failed."))}
                (let [id     (:id (issue/parse-write (:out res)))
-                     params (assoc (views/signal-params signals) :ws (:path ws) :issue id)
+                     params (assoc (vs/signal-params signals) :ws (:path ws) :issue id)
                      grid   (views/issue-grid ctx resolved params)
                      ;; FR-035: did the new issue actually land in the view?
                      ;; The rendered grid is the authority — re-deriving the
