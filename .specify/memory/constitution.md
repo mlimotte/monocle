@@ -21,7 +21,7 @@ Follow-up TODOs: none
 
 # Monocle Constitution
 
-Monocle is a viewer/editor for [Beads](https://github.com/steveyegge/beads): a small
+Monocle is a viewer/editor for [Beads](https://github.com/gastownhall/beads): a small
 server-rendered Clojure web app (`mlimotte.monocle.*`) — http-kit + reitit + hiccup +
 Datastar, wired by Integrant. One process, one composition root, no database.
 
