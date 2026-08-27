@@ -1257,3 +1257,40 @@ tables forever. No `guarded-js` wrap either: a real navigation is already covere
 item 3's `beforeunload` listener, and wrapping would prompt twice. The test
 `the-nav-links-pin-the-workspace-they-were-clicked-in` asserted the opposite rule
 ("the page you are on is text, not a link to itself") and was inverted.
+
+## 2026-08-27 — `CLAUDE.md` is the agent file; `AGENTS.md` is a pointer
+
+**Decision.** The repo went public, and the two agent-instruction files were carrying
+the same content twice: the same generated beads block, the same Session Completion
+steps, the same Version Control section. `CLAUDE.md` keeps all of it and `AGENTS.md`
+shrinks to a pointer — what the project is, the four rules an agent must not violate
+(bead content is published, you never push, version control is jj, `bd` is the tracker),
+the test commands, and "read `CLAUDE.md`". The maintainer's jj and never-push rules stay
+in the public file rather than moving to a git-ignored override.
+
+**Why.** Claude Code loads `CLAUDE.md` natively, so the substantive content sits where
+it is certain to be read; `AGENTS.md` is the cross-tool filename, and a pointer is
+enough to route a non-Claude agent to the real file. Duplication is what let the files
+drift in the first place — both said "There is **no remote**. Nothing to push, nothing
+to pull" and "never run `git remote add`" after `origin` existed, in four places
+between them plus the `vc-jj-no-remote` bd memory. One copy of a fact is one thing to
+fix. The version-control rules stayed public because they read as useful context for a
+PR author (the maintainer merges; don't expect a branch to be taken directly) and cost
+nothing to a stranger, where hiding them would have split the file across two locations
+for no reader's benefit.
+
+**Cost.** `bd init` / `bd setup claude` regenerate a beads block into `AGENTS.md` on
+every run, so the pointer will keep growing a generated tail; the file ends with a note
+saying that block is not authoritative and should be deleted. `AGENTS.md`'s
+non-interactive-shell guidance was not dropped — it moved into `CLAUDE.md` under
+**Shell Commands**. And the public file now tells anyone reading it that the maintainer
+uses jj and lands work by hand, which is a small amount of personal workflow on display
+in exchange for not maintaining a second private file.
+
+**Also fixed in the same pass**, found while checking the files against reality: the
+architecture table was missing 9 of its 22 namespaces (`main`, `workspace`, all four
+`beads/*`, `web` nav/grid/issue-panel) and is now verified complete against `src/`; the
+intro still called Monocle a "viewer" after 002 gave it a write path; and neither file
+mentioned that `.beads/issues.jsonl` is tracked, so `bd` writes — including comment
+bodies and `bd remember` memories — are published. That last one is the rule with teeth:
+it is how a private workspace's data reaches the internet.

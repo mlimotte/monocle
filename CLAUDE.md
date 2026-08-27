@@ -193,6 +193,15 @@ instead), and Claude Code **unions** hooks across settings scopes — a project 
 can't override it, it just runs `bd prime` twice (~12.8k tokens each). `bd init` /
 `bd setup claude` re-add them on every run; delete them again.
 
+## Shell Commands
+
+`cp`, `mv`, and `rm` may be aliased to `-i` on this machine, which hangs an agent
+waiting for a y/n that never comes. Always pass the non-interactive form: `cp -f`,
+`mv -f`, `rm -f`, `rm -rf`. Same idea elsewhere — `ssh`/`scp` want
+`-o BatchMode=yes`, `apt-get` wants `-y`, `brew` wants `HOMEBREW_NO_AUTO_UPDATE=1`.
+
+(Moved here from `AGENTS.md`, which is now a pointer to this file.)
+
 ## Conventions & Patterns
 
 ### UI — read `docs/ui-conventions.md` before touching a page

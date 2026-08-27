@@ -1,109 +1,43 @@
 # Agent Instructions
 
-This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
+**`CLAUDE.md` is the authoritative file.** Read it. It has the architecture map, the
+build and test commands, the version-control rules, and the code conventions. This file
+exists so agents that look for `AGENTS.md` by convention find the pointer; it carries no
+instruction that `CLAUDE.md` does not state more fully.
 
-## Quick Reference
+Monocle is a web UI for [Beads](https://github.com/gastownhall/beads) — a small
+server-rendered Clojure app that reads and writes the tracker by shelling out to `bd`.
 
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work atomically
-bd close <id>         # Complete work
-```
+## Four things before you touch anything
 
-**This repo is public** (`github.com/mlimotte/monocle`, MIT) and `.beads/issues.jsonl`
-is a tracked file — so every issue field, comment body, and `bd remember` memory you
-write is published on the maintainer's next push. Don't put anything in a bead that
-shouldn't be on the internet.
+1. **This repo is public** (`github.com/mlimotte/monocle`, MIT), and
+   `.beads/issues.jsonl` is tracked. `bd` exports issue fields, comment bodies, and
+   `bd remember` memories into it, so everything you write through `bd` is published on
+   the maintainer's next push. Don't put anything in a bead that shouldn't be on the
+   internet.
+2. **You never push.** The maintainer lands work and pushes. Never run `jj git push`,
+   `git push`, or `bd dolt push`, never move `main`, and don't offer to at session end —
+   unpushed work is the expected end state, not an incomplete session.
+3. **Version control is jujutsu (`jj`)**, colocated with git. Use `jj`, not bare `git`.
+   Detached HEAD is normal; read state with `jj st` / `jj log`. Before editing, get onto
+   a described mutable commit (`jj log -n 1`, then `jj describe -m` or `jj new -m`).
+4. **`bd` is the tracker for ALL task tracking** — not TodoWrite, not TaskCreate, not
+   markdown TODO lists. `bd ready` finds work, `bd update <id> --claim` takes it,
+   `bd close <id>` finishes it. Run `bd prime` for the full command reference.
 
-**You never push.** The maintainer does. See **Version Control** at the bottom of this
-file, and `CLAUDE.md`.
-
-## Non-Interactive Shell Commands
-
-**ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.
-
-Shell commands like `cp`, `mv`, and `rm` may be aliased to include `-i` (interactive) mode on some systems, causing the agent to hang indefinitely waiting for y/n input.
-
-**Use these forms instead:**
-```bash
-# Force overwrite without prompting
-cp -f source dest           # NOT: cp source dest
-mv -f source dest           # NOT: mv source dest
-rm -f file                  # NOT: rm file
-
-# For recursive operations
-rm -rf directory            # NOT: rm -r directory
-cp -rf source dest          # NOT: cp -r source dest
-```
-
-**Other commands that may prompt:**
-- `scp` - use `-o BatchMode=yes` for non-interactive
-- `ssh` - use `-o BatchMode=yes` to fail instead of prompting
-- `apt-get` - use `-y` flag
-- `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
-
-<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ca08a54f -->
-## Beads Issue Tracker
-
-This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and commands.
-
-### Quick Reference
+## Build & test
 
 ```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>         # Complete work
+clojure -M:test               # the whole suite (excludes ^:integration)
+clojure -M:test-integration   # ONLY ^:integration — needs a real bd
 ```
 
-### Rules
+Do **not** write `clojure -M:test -i :integration`; see `CLAUDE.md` for why it silently
+selects zero tests.
 
-- Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
-- Run `bd prime` for detailed command reference and session close protocol
-- Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
+---
 
-## Session Completion
-
-**When ending a work session**, complete the steps below. See **Version Control**
-immediately after this block — **agents do not push here; the maintainer does.**
-
-**WORKFLOW:**
-
-1. **File issues for remaining work** - Create issues for anything that needs follow-up
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
-4. **Commit** - Leave the work as a described commit on top of the working copy:
-   ```bash
-   jj st          # confirm everything landed in the commit
-   ```
-5. **Clean up** - Clear stashes
-6. **Verify** - All changes committed
-7. **Hand off** - Provide context for next session
-<!-- END BEADS INTEGRATION -->
-
-## Version Control — overrides the generated block above
-
-> The Session Completion steps above are regenerated by `bd setup claude`/`bd init`.
-> If that block reappears demanding a mandatory `git push`, **this section wins.**
-> Don't follow it, and say that it drifted back.
-
-This repo is **jujutsu (`jj`)**, colocated with git. Use `jj`, not bare `git`, for
-commits/status/branching.
-
-- **There IS a remote (`origin`, public GitHub) and you never push to it.** Never run
-  `jj git push`, `git push`, or `bd dolt push`, and do not offer to at session end.
-  Unpushed work is the expected end state, not an incomplete session.
-- **Never move `main`**, or any other shared bookmark, onto your work. Stack commits
-  on top of the working copy and stop.
-- **Detached HEAD is normal** under jj — read state with `jj st` / `jj log`, not
-  `git status`. Don't "fix" it.
-- Before editing: `jj log -n 1`; if the working copy is `(empty) (no description set)`,
-  `jj describe -m "…"`, otherwise `jj new -m "…"` first.
-- **bd does no git operations here** (`no-git-ops: true` in `.beads/config.yaml`): the
-  local Dolt DB is the tracker's source of truth and `.beads/issues.jsonl` rides along
-  in ordinary commits — which is what makes bead content public. `.beads/dolt/` itself
-  is git-ignored and stays local.
-
-Full project instructions — build/test, architecture, UI and style conventions —
-are in `CLAUDE.md`.
+> **If a generated block appears below this line**, `bd init` or `bd setup claude` put it
+> there. It is not maintained by hand and it does not override anything above — in
+> particular, ignore any instruction to `git push`. Delete it and say that it drifted
+> back.
