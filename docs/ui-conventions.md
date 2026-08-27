@@ -948,3 +948,103 @@ workspace selector, so a reader who arrived on a `?ws=` deep link and never touc
 no cookie — and a bare `href="/activity"` would move them to the launch directory's
 workspace from a link that claims only to change page. Every nav link and every control
 that reloads the page carries the resolved workspace.
+
+### A link between pages carries the VIEW too, when they share one
+
+Added 2026-08-27 with `/graph`. `/` and `/graph` read the same filter params out of the
+same query string, so the link between them carries the filters as well as the workspace —
+otherwise "show me this set as a graph" means re-typing the filters that produced it.
+
+Three parts, and each is doing something the others cannot:
+
+- **The `pages` table says which surfaces share a view.** A fourth element per row, not a
+  caller's argument, because it is a fact about the page: `/activity` reads `n` and
+  nothing else, so handing it `?q=&status=…` is noise it ignores — and it would displace
+  the `?ws=` pin it does need. This was caught by a test, not by reading the code.
+- **The server-stamped `href` is the floor.** It is correct for the state the page was
+  served in, and it is what a no-JS reader and a pre-hydration click get.
+- **`data-attr:href` keeps it true.** The nav is rendered once per page load and sits
+  outside every morph target, so a server-stamped href goes stale the moment a filter
+  changes. The expression is `grid/signal-query-js`, the same one every fetch uses; `nav`
+  interpolates only its own href literal and still names no signal.
+
+**The ACTIVE entry carries nothing.** It is the view reset (§ the nav link that resets),
+and that is now the visible difference between it and a neighbour holding state.
+
+## 17. A page whose layout the server computes
+
+Added 2026-08-27 for `/graph`. §§1–16 describe pages the browser lays out. This one the
+server lays out, because the arrangement *is* the answer.
+
+### Nodes are HTML; only the edges are SVG
+
+The deciding argument is one line: **SVG has no text wrapping.** A node carries a clamped
+title and label pills, and laying that out in `<text>`/`<tspan>` needs the server to know
+font metrics for a proportional font at a root size Pico picks from the viewport — which
+it cannot, and any approximation is right at exactly one window width. `<foreignObject>`
+solves that and reintroduces everything else (Pico's classless rules and focus order
+behave inconsistently inside it).
+
+So the nodes are absolutely positioned `<a href>` elements over one `<svg>` that draws
+only the edges. What that buys, all of it load-bearing:
+
+- The panel-opening expression is reused **verbatim** — modifier clicks keep their browser
+  meaning (§13's ALT rule included), and anchors are tab stops, so the keyboard path is
+  free.
+- **No JS glue item is added.** Glue item 1's row walk no-ops with no `.monocle-grid`
+  rows and its Escape→`#panel-dismiss` half works document-wide; items 2 and 3 are
+  id-agnostic. The header's "exactly THREE items" stays true.
+- SVG earns exactly the edges: curved, arrowheaded, dashed strokes carrying no text.
+
+Selection is §9's `data-class` mirror with no change: one attribute per node, zero signals.
+
+### The geometry is DEFINED in Clojure and read back by the stylesheet
+
+§9 made `--mc-nav-h` the bar's own declaration because CSS cannot read one element's
+height into another's `top`. Here the constraint is stronger and points the other way:
+**the server has to do arithmetic on the box** — ranks, columns, edge anchors — and it
+cannot read a `rem` token out of `tokens.css`, because Pico picks the root font size from
+the viewport and a `rem` token has no server-side px value at all. There is exactly one
+place the number can live, and it is the Clojure `default-geometry`.
+
+The stylesheet reads it back off the rendered element, written the way §12 writes a
+configured colour — **as the custom properties the component already reads, never as raw
+`width`/`height`** — so the default appearance stays a class rule and `app.css` holds no
+graph geometry of its own. `tokens.css` carries the graph's **colours** as ordinary
+`light-dark()` tokens and declares **no geometry fallback**: a fallback is precisely the
+silently-stale observation this whole rule exists to prevent.
+
+### Work in rem-units, and the coordinate space follows
+
+The layout's numbers are rem, so `viewBox="0 0 W H"` over an element sized `W`/`H` rem
+makes one SVG user unit exactly one rem. Two consequences that only appear on screen:
+
+- **An unqualified `stroke-width: 1.5` paints a 1.5rem band**, not a hairline. Use
+  `vector-effect: non-scaling-stroke` so the stroke and its dashes are device pixels
+  again, independent of the coordinate space.
+- **`markerUnits="userSpaceOnUse"` sizes the arrowhead in those units too.** A marker
+  8 wide is an 8rem triangle. Size it in the same units as everything else (~0.55), and it
+  then scales with the text, which is right.
+
+### A clamp needs a box that is not a flex item
+
+`-webkit-line-clamp` requires `display: -webkit-box`, and a flex item's display is
+blockified to `flow-root` — so the clamp on the flex child itself silently does nothing,
+and the text overflows its box. Put the clamp on an inner span. Found in a browser, not by
+reading the CSS.
+
+### The bound is groups, not beads
+
+A cap that takes part of a group draws edges to nothing, and a bead's neighbours are the
+reason it is worth looking at. Take whole groups until the budget is spent, take the first
+one however big (rendering nothing is not a smaller answer), and name what was left out on
+the page — §16's rule, applied to a different kind of bound.
+
+### A second surface means a write must know which one it landed on
+
+A write patches by element id, and **a patch whose id is not on the page silently
+no-ops** (§3). The list's target does not exist on the graph, so without something the
+close would leave the bead drawn exactly as it was, with no error anywhere. One fixed
+signal (`$gview`), seeded by each page's shell, rides on every request like every other
+signal and picks the renderer. It is never in the address: it is not view state, it is
+which view.

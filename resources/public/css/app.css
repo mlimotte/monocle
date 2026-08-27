@@ -1485,3 +1485,126 @@ button.tree-toggle:focus-visible {
   line-clamp: var(--mc-activity-reason-lines);
   overflow: hidden;
 }
+
+/* ── the graph (/graph) ─────────────────────────────────────────────────────
+   Nodes are absolutely-positioned <a> elements over ONE <svg> that draws only
+   the edges. Every number below comes from layout/default-geometry, stamped on
+   .graph-canvas as custom properties — this file declares no graph geometry of
+   its own, because the server does arithmetic on the same numbers and the two
+   cannot be allowed to disagree (ui-conventions §17). */
+.graph-viewport {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: auto;
+}
+
+.graph-canvas {
+  position: relative;
+  width: var(--mc-graph-w);
+  height: var(--mc-graph-h);
+}
+
+.graph-edges {
+  position: absolute;
+  inset: 0;
+  width: var(--mc-graph-w);
+  height: var(--mc-graph-h);
+  pointer-events: none; /* the nodes above own every click */
+}
+
+.graph-edge {
+  fill: none;
+  stroke-width: var(--mc-graph-edge-w);
+  /* the viewBox's user unit IS one rem (layout works in rem), so an unqualified
+     stroke-width of 1.5 would paint a 1.5rem-thick band. This makes the stroke
+     and its dashes device pixels again, independent of the coordinate space —
+     which is what a hairline wants anyway. */
+  vector-effect: non-scaling-stroke;
+}
+
+.graph-edge-parent { stroke: var(--mc-graph-edge-parent); }
+
+.graph-edge-dep {
+  stroke: var(--mc-graph-edge-dep);
+  stroke-dasharray: var(--mc-graph-edge-dash);
+}
+
+/* an edge that closes a cycle is drawn in its true direction and marked —
+   never dropped, because it is the thing a graph is opened to find */
+.graph-edge-back { stroke: var(--mc-graph-back-edge); }
+
+.graph-arrow { fill: var(--mc-graph-edge-dep); }
+
+.graph-node {
+  position: absolute;
+  left: var(--mc-graph-x);
+  top: var(--mc-graph-y);
+  width: var(--mc-graph-node-w);
+  height: var(--mc-graph-node-h);
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-graph-node-gap);
+  padding: var(--mc-graph-node-pad);
+  background: var(--mc-graph-node-bg);
+  border: var(--mc-hairline) solid var(--mc-graph-node-border);
+  border-radius: var(--mc-graph-node-radius);
+  color: var(--mc-fg);
+  text-decoration: none;
+  overflow: hidden;
+}
+
+.graph-node:hover { border-color: var(--mc-graph-node-hover-border); }
+
+.graph-node.selected { background: var(--mc-selected-row-bg); }
+
+/* a bead shown only because a descendant matched — the same dimming the list
+   gives a context row, through the same token */
+.graph-node-context { color: var(--mc-context-row-fg); }
+
+.graph-node-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--mc-graph-node-gap);
+  font-size: var(--mc-graph-id-size);
+  line-height: var(--mc-line-height-tight);
+}
+
+/* an id, monospaced — the same treatment .activity-issue gives one. A generic
+   font keyword is not one of the literals §7 bans (colours, spacing, sizes). */
+.graph-node-id { font-family: monospace; }
+
+.graph-node-pri { color: var(--mc-muted-fg); }
+
+.graph-node-status {
+  font-size: var(--mc-graph-id-size);
+  color: var(--mc-muted-fg);
+  line-height: var(--mc-line-height-tight);
+}
+
+/* The title takes the space left over and stops at two lines; the full text is
+   on the anchor's title attribute, like .activity-reason.
+
+   Two elements, and the split is load-bearing: a flex item's display is
+   blockified, so `-webkit-box` on the flex child itself becomes `flow-root`
+   and the clamp silently does nothing. The outer box is the flex item; the
+   inner one is an ordinary block, where the clamp works. */
+.graph-node-title {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.graph-node-titletext {
+  font-size: var(--mc-graph-title-size);
+  line-height: var(--mc-line-height-tight);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.graph-omitted {
+  font-size: var(--mc-font-size-sm);
+  color: var(--mc-graph-omitted-fg);
+}

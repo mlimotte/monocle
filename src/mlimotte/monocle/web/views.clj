@@ -260,7 +260,7 @@
   [query & body]
   (apply grid/grid-shell grid-id query body))
 
-(defn- bd-error
+(defn bd-error
   "The FR-005 error state: what failed and its stderr, inside the morph target.
    Never an empty table. The grid and the panel show the SAME block for the
    same failure — one condition must not get two diagnoses on one screen."
@@ -526,7 +526,12 @@
                               (merge {:error      (:error registry)
                                       :bd-version (client/version-info
                                                    (:beads/client ctx))
-                                      :page       :issues}
+                                      :page       :issues
+                                      ;; the Graph link carries this view
+                                      :link-query    (grid/query-string
+                                                      params vs/extra-filters)
+                                      :link-query-js (grid/signal-query-js
+                                                      vs/extra-filters)}
                                      nav-opts))
                  ;; between the nav and the split: full width, outside both
                  ;; morph targets, empty until a write patches it

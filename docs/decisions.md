@@ -1294,3 +1294,92 @@ intro still called Monocle a "viewer" after 002 gave it a write path; and neithe
 mentioned that `.beads/issues.jsonl` is tracked, so `bd` writes — including comment
 bodies and `bd remember` memories — are published. That last one is the rule with teeth:
 it is how a private workspace's data reaches the internet.
+
+## 2026-08-27 — /graph draws HTML nodes over an SVG edge layer
+
+**Decision.** The graph page positions each bead as an absolutely positioned `<a>` and
+draws only the edges in one `<svg>` beneath them. Not pure SVG.
+
+**Why.** SVG has no text wrapping. The node is rich by decision — a two-line clamped
+title plus label pills — and `<text>`/`<tspan>` would require the server to break lines,
+which requires font metrics for a proportional font at a root size Pico chooses from the
+viewport. It cannot have them, and any approximation is correct at exactly one window
+width. Real anchors also mean `viewstate/open-issue-js` is reused verbatim (modifier
+clicks keep their browser meaning), nodes are tab stops for free, and **no JS glue item
+is added** — the glue file's "exactly THREE items" is untouched.
+
+**Cost.** `<foreignObject>` was rejected: it solves the wrapping and reintroduces
+everything else, since Pico's classless rules and focus order behave inconsistently in a
+foreign-content subtree. Two layers also mean the node layer and the edge layer must agree
+on a coordinate space, which is what the next entry is about. And there is no pan/zoom:
+native scroll only, which is a real gap against `bd graph --html`'s D3 view — accepted for
+a first version at the measured size (the largest real group is 8 boxes wide by 13 deep)
+and filed rather than hidden.
+
+## 2026-08-27 — the graph's box geometry is defined in Clojure, and CSS reads it
+
+**Decision.** `layout/default-geometry` is the box model — node size, gaps, the band
+budget — in rem-units. The server stamps it on the canvas as `--mc-graph-*` custom
+properties and `app.css` reads those; `tokens.css` declares the graph's **colours** and
+**no geometry**, with a comment saying why and naming the Clojure def.
+
+**Why.** This is `--mc-nav-h`'s inversion (ui-conventions §9) forced harder. That token
+exists because CSS cannot read one element's height into another's `top`. Here the server
+must do arithmetic on the box — ranks, columns, edge anchors — and it cannot read a `rem`
+token out of a stylesheet at all, because Pico picks the root font size from the viewport,
+so a `rem` token has no server-side px value. There is exactly one place the number can
+live. Writing it as the custom properties the component already reads (rather than raw
+`width`/`height`) is the `labels/pill-attrs` precedent, and keeps the default appearance a
+class rule.
+
+**Cost.** A reader looking for the node size in `tokens.css` will not find it; the comment
+block there points at the Clojure def. Declaring a fallback in `tokens.css` was
+specifically rejected — a fallback is the silently-stale observation the rule exists to
+prevent. The rem coordinate space also has two edges that only show up on screen and are
+recorded in §17: an unqualified `stroke-width: 1.5` paints a 1.5rem band (fixed with
+`vector-effect: non-scaling-stroke`), and `markerUnits="userSpaceOnUse"` sizes the
+arrowhead in rem too (a marker 8 wide is an 8rem triangle). Both were found by looking at
+the page, not by reading the code.
+
+## 2026-08-27 — dependency arrows point blocker → blocked, and the ranking is NOT bd's
+
+**Decision.** Both edge kinds descend: a parent ranks above its children, and a blocker
+above what it blocks, with the arrowhead on the blocked end. One ranking pass serves both,
+and the vertical axis reads as one thing — what must exist or be done first is above.
+
+**Why.** `issue/parse-edges` returns the prerequisite as `:from` because bd's record says
+`issue_id depends_on depends_on_id`, so the direction falls out of the wire shape rather
+than being imposed. Ranking by both kinds is what makes the hierarchy legible, and
+hierarchy is half of what the page was asked to show.
+
+**Cost — and this is the part to not "fix" later.** `bd graph` ranks by `blocks` alone
+("Layer 0 = no dependencies"), so its layers and Monocle's will disagree on any workspace
+with parents. That is deliberate. Monocle is not claiming to reproduce `bd graph`: it
+draws a filtered set including closed work, which `bd graph --all` cannot show at all
+(it is open-only — measured, 6 nodes against this workspace's 137). This is the same class
+of duplication as §15's recomputed `ready` and is precedented by it, but unlike `ready` it
+is not trying to match bd's answer, so there is no oracle test for it and none should be
+added.
+
+## 2026-08-27 — one shared filter contract (`web.viewstate`), one page namespace each
+
+**Decision.** The toolbar, the filter tables, the clear action, the panel-opening and
+-dismissing expressions and the panel resizer moved out of `web.views` into
+`web.viewstate`, with every function that hardcoded `"/"` taking a base url. `views` keeps
+the list page; `web.graph` is the graph page.
+
+**Why.** Two pages drive the same toolbar against different fragment endpoints, and the
+user asked for the panel specifically to be common code. `open-issue-js` and `dismiss-js`
+deliberately take no base — `/panel` is one endpoint serving both pages, which is the
+point of there being one panel. One namespace rather than two, because `clear-filters-js`
+and `open-issue-js` are both `signal-query-js` expressions over `extra-filters`; splitting
+them would put the table in one file and half its consumers in another.
+
+**Cost.** A large mechanical diff, and `views_test.clj` moved with it. The acceptance
+criterion was that only aliases and the widened arities changed, no assertion — and the
+suite reported the same 1232 assertions before and after. A further `web.page` namespace
+for the shared furniture (`render-html`, `notice`, `create-form`, `resolve-request`,
+`issue-panel`) was deliberately NOT done here: `web.activity` already reaches into `views`
+for exactly those, so `web.graph` doing the same is the established shape, and folding a
+second large move into a feature commit is how a refactor's breakage gets attributed to
+the feature. Filed separately.

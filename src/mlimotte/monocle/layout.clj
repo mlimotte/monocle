@@ -25,7 +25,11 @@
   "The box model, in rem-units. See the namespace docstring: this is the ONE
    definition, and `app.css` reads it rather than declaring its own."
   {:node-w       15.0   ; ≈240px at a 16px root
-   :node-h        7.0   ; ≈112px — id+priority, status, two title lines, pills
+   ;; measured, not guessed: at Pico's 21px root the box holds padding (21px),
+   ;; three gaps (13), the id/priority head (22), the status line (22), two
+   ;; clamped title lines (52) and a pill row (26) — 156px, so 7.5rem is the
+   ;; floor and 8 leaves a hairline of slack
+   :node-h        8.0
    :col-gap       1.5
    :rank-gap      3.0
    :group-gap     4.0   ; between groups, both axes

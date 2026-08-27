@@ -29,8 +29,24 @@
             [mlimotte.monocle.web.datastar :as datastar]
             [mlimotte.monocle.web.editors :as editors]
             [mlimotte.monocle.web.issue-panel :as panel]
+            [mlimotte.monocle.web.graph :as graph]
             [mlimotte.monocle.web.views :as views]
             [mlimotte.monocle.web.viewstate :as vs]))
+
+(defn- list-surface
+  "The list morph target the page that issued this write is showing.
+
+   A write patches by element id, and a patch whose id is not on the page
+   **silently no-ops** (ui-conventions §3) — so without this a close on /graph
+   would leave the bead drawn exactly as it was, with no error anywhere.
+
+   `$gview` is seeded by each page's `view-shell` and rides on every request
+   like every other signal, so the write does not have to be told in its URL.
+   It is one fixed signal, server-named, and never in the address."
+  [ctx resolved params signals]
+  (if (= "graph" (get signals "gview"))
+    (graph/render ctx resolved params)
+    (views/issue-grid ctx resolved params)))
 
 ;; ---------------------------------------------------------------------------
 ;; Request shape
@@ -449,7 +465,7 @@
                    ;; silently and the fragment stops matching the page.
                    (let [cleared (assoc params :issue nil)]
                      {:elements [(:element (views/issue-panel ctx resolved cleared))
-                                 (views/issue-grid ctx resolved cleared)
+                                 (list-surface ctx resolved cleared signals)
                                  (views/notice {:kind :ok :text (str "Closed " id ".")})]
                       ;; the address must no longer name the closed issue
                       :signals  {"gissue" ""
@@ -606,7 +622,7 @@
                                           (or (:message res) "The create failed."))}
                (let [id     (:id (issue/parse-write (:out res)))
                      params (assoc (vs/signal-params signals) :ws (:path ws) :issue id)
-                     grid   (views/issue-grid ctx resolved params)
+                     grid   (list-surface ctx resolved params signals)
                      ;; FR-035: did the new issue actually land in the view?
                      ;; The rendered grid is the authority — re-deriving the
                      ;; filter predicate here would be a second implementation

@@ -1,7 +1,10 @@
 (ns mlimotte.monocle.beads.issue-test
   "Parsing bd's JSON into issue maps: sparse records, every field `--long`
    adds, and the status-aware date the list column shows."
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.set :as set]
+            [clojure.string :as string]
+            [clojure.test :refer [deftest is testing]]
+            [mlimotte.monocle.beads.client :as client]
             [mlimotte.monocle.beads.issue :as issue]
             [mlimotte.monocle.test-fixtures :as fx]))
 
@@ -231,3 +234,37 @@
     (doseq [k [:labels :acceptance :close-reason :closed-at :started-at :parent
                :description :design :notes]]
       (is (not (contains? parsed k)) (str k " must be absent, not nil")))))
+
+(deftest ^:integration dep-edges-agree-with-bds-own-graph-export
+  ;; The drift detector for monocle-8rd, following the pattern of
+  ;; query-test/ready-pred-agrees-with-bd-ready: `parse-edges` reimplements bd's
+  ;; view of the dependency graph out of `bd list`'s edge records, so the only
+  ;; trustworthy specification is bd's own output. `bd list --format=digraph`
+  ;; prints one "<from> <to>" line per edge — it is used HERE and nowhere near
+  ;; the render path, which makes one bd call per page and must keep doing so.
+  (let [c   {:bd-bin "bd" :timeout-ms 10000}
+        dir (System/getProperty "user.dir")
+        ours (into #{}
+                   (comp (mapcat :dep-edges)
+                         ;; the digraph export is dependencies; :parent-child
+                         ;; restates :parent and is drawn from that instead
+                         (remove #(= :parent-child (:kind %)))
+                         (map (juxt :to :from)))
+                   (issue/parse-list (:out (client/run c dir ["list" "--all" "--json" "-n" "0"]))))
+        theirs (into #{}
+                     (comp (map string/trim)
+                           (remove string/blank?)
+                           (map #(vec (string/split % #"\s+")))
+                           (map (fn [[a b]] [a b])))
+                     (string/split-lines
+                      (:out (client/run c dir ["list" "--all" "-n" "0" "--format" "digraph"]
+                                        :json? false))))]
+    (is (seq ours) "there are edges to compare")
+    ;; SUBSET, not equality, and deliberately: the digraph export carries the
+    ;; parent-child pairs too, and those are drawn from :parent instead (see
+    ;; beads.graph), so `theirs` is a superset by construction. What this
+    ;; catches is the direction flipping or an edge being invented — the two
+    ;; ways parse-edges could silently stop describing bd's graph.
+    (is (empty? (set/difference ours theirs))
+        (str "edges we report that bd does not: "
+             (sort (set/difference ours theirs))))))

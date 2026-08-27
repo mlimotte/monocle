@@ -92,6 +92,7 @@
                         :ip                 config/SERVER_IP
                         :page-size          config/PAGE_SIZE
                         :activity-limit     config/ACTIVITY_LIMIT
+                        :graph-max-nodes    config/GRAPH_MAX_NODES
                         :beads/client       (ig/ref :beads/client)
                         :workspace/registry (ig/ref :workspace/registry)
                         :ui/state-store     (ig/ref :ui/state-store)}})

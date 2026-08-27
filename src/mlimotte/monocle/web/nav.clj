@@ -59,10 +59,17 @@
 
 (def ^:private pages
   "The surfaces the bar navigates between, in reading order: `[key href-base
-   label]`. Plain links — each is a whole different page, so there is nothing
-   to morph and no signal to move (ladder rung b)."
-  [[:issues "/" "Issues"]
-   [:activity "/activity" "Activity"]])
+   label shares-view-state?]`. Plain links — each is a whole different page, so
+   there is nothing to morph and no signal to move (ladder rung b).
+
+   The flag is the fourth element because it is a fact about the PAGE, not
+   about the link: `/` and `/graph` read the same filter params out of the same
+   query string, so a link between them can carry the view. `/activity` reads
+   `n` and nothing else, so handing it `?q=&status=…` would be noise it
+   ignores — and, worse, would displace the `?ws=` pin it does need."
+  [[:issues "/" "Issues" true]
+   [:graph "/graph" "Graph" true]
+   [:activity "/activity" "Activity" false]])
 
 (defn- page-links
   "The page links. The active one links to ITSELF, stripped back to `?ws=`.
@@ -80,20 +87,40 @@
    warns about an open editor (FR-008) — `guarded-js` is for the IN-PAGE
    changes, and would double the prompt here.
 
+   **A link to a page that shares this one's view state carries it.** The
+   caller supplies `:link-query` (this render's canonical query string) and
+   `:link-query-js` (a JS expression producing the same from the live signals);
+   `nav` interpolates only its own href literal, so it still names no signal.
+   A page owning no view-state signals (/activity, /issue/:id) passes neither
+   and its links are unchanged. **The ACTIVE link carries nothing** — it is the
+   view reset, and that is now visibly distinct from a neighbour holding state.
+
    **Each link carries ?ws.** A bare href would fall back to the session cookie
    — and the cookie is written only by the selector, so a reader who arrived on
    a `?ws=` deep link and never used it would be moved to a DIFFERENT workspace
    by a link that looks like it only changes page. The address pins the
    workspace here for the same reason every fetch does."
-  [active current]
+  [active current {:keys [link-query link-query-js]}]
   (let [q (when-let [p (:path active)] (str "?ws=" (hu/url-encode p)))]
-    (for [[k href label] pages]
+    (for [[k href label shares?] pages]
       (if (= k current)
         [:a.nav-link.nav-link-on
          {:href (str href q) :aria-current "page"
           :title (str "Reset " label " to the default view")}
          label]
-        [:a.nav-link {:href (str href q)} label]))))
+        (let [carry? (and shares? link-query)]
+          [:a.nav-link
+           (cond-> {:href (str href (if carry? link-query q))}
+             carry? (assoc :title (str "Open " label " with the current filters"))
+             ;; the nav is rendered once per page load and sits outside every
+             ;; morph target, so a server-stamped href goes stale the moment a
+             ;; filter changes. This re-evaluates on every signal change; the
+             ;; static href above is the no-JS floor and the pre-hydration
+             ;; value.
+             (and carry? link-query-js)
+             (assoc "data-attr:href"
+                    (str (cheshire/generate-string href) "+(" link-query-js ")")))
+           label])))))
 
 (defn- ws-option
   [active {:keys [path label reachable?]}]
@@ -137,7 +164,7 @@
      ;; constantly and the version is looked up rarely, so the busy one keeps
      ;; the place next to the brand
      (when bd-version (bd-version-chip bd-version))
-     (page-links active page)
+     (page-links active page opts)
      (when error [:span.nav-warning error])
      [:span.nav-spacer]
      ;; FR-031: immediately left of the workspace selector, on every page.

@@ -6,6 +6,7 @@
   (:require [integrant.core :as ig]
             [muuntaja.core :as m]
             [mlimotte.monocle.web.activity :as activity]
+            [mlimotte.monocle.web.graph :as graph]
             [mlimotte.monocle.web.views :as views]
             [mlimotte.monocle.web.writes :as writes]
             [org.httpkit.server :as hk]
@@ -86,6 +87,12 @@
                           :post {:handler (fn [req] (#'writes/close-issue ctx req))}}]
          ["/issue/:id" {:conflicting true
                         :get {:handler (fn [req] (#'views/issue-page ctx req))}}]
+         ;; The graph page (monocle-8rd). Same shape as / and /grid: a page and
+         ;; the one fragment its toolbar refetches. "/graph/grid" is what
+         ;; `grid/grid-url` names for this base — the shared toolbar builds the
+         ;; URL, so the route follows its convention rather than the other way.
+         ["/graph" {:get {:handler (fn [req] (#'graph/page ctx req))}}]
+         ["/graph/grid" {:get {:handler (fn [req] (#'graph/fragment ctx req))}}]
          ;; The workspace activity feed (monocle-4r7). No fragment endpoint:
          ;; nothing on it morphs, so it is a plain page with plain links.
          ["/activity" {:get {:handler (fn [req] (#'activity/page ctx req))}}]

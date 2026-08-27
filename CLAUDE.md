@@ -127,7 +127,11 @@ One process, one composition root.
 | `mlimotte.monocle.beads.issue` | The ONLY parser of bd's JSON. A change in bd's output shape must break HERE and nowhere else |
 | `mlimotte.monocle.beads.tree` | Flat bd list → `:children`/`:depth`. bd's JSON is always flat — `--tree` affects only human output |
 | `mlimotte.monocle.beads.query` | Filter, sort, and page the assembled tree. Sorting and paging apply to TOP-LEVEL issues only; a subtree is never split across a page boundary |
-| `mlimotte.monocle.web.views` | Page shell + server-rendered pages (hiccup); the `#notice` region |
+| `mlimotte.monocle.web.views` | Page shell + the LIST page (`/`, `#issue-grid`, `/issue/:id`) and the furniture every page reuses; the `#notice` region |
+| `mlimotte.monocle.web.viewstate` | The filter/search contract the list and the graph SHARE: the filter tables, the toolbar, the clear action, and the expressions that open and dismiss the panel. Every function takes a base url, because two pages drive it against different fragment endpoints |
+| `mlimotte.monocle.layout` | Graph layout — ids and edges in, coordinates out. Pure: no bd, no HTML, no issues. Owns `default-geometry`, which is the box model's DEFINITION (in rem-units) and is read back by `app.css`, never the reverse |
+| `mlimotte.monocle.beads.graph` | The graph MODEL: the list's own pipeline → `{:nodes :edges :omitted}`. Hierarchy from `:parent`; the cap takes whole groups |
+| `mlimotte.monocle.web.graph` | `/graph` — nodes as positioned `<a>` over one SVG edge layer. Reuses the list's toolbar and the same `#issue-panel`; adds no JS glue |
 | `mlimotte.monocle.web.nav` | Top nav: brand, freshness stamp, bd version, workspace selector. Lives OUTSIDE every morph target so it survives fragment updates and stays usable in an error state |
 | `mlimotte.monocle.web.grid` | Generic column-spec-driven read-only Datastar grid; inline styles became `app.css` class hooks |
 | `mlimotte.monocle.web.issue-panel` | One issue's full detail — the `#issue-panel` morph target AND the body of `/issue/:id`, same renderer. Owns the `hiddenFields` vocabulary |

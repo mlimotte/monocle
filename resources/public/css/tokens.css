@@ -344,6 +344,30 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+
+  /* the graph (/graph). COLOURS only — the graph's GEOMETRY (canvas size, node
+     box, node position) is defined in Clojure at layout/default-geometry and
+     stamped on the canvas as --mc-graph-w/-h/-node-w/-node-h/-x/-y, because
+     the server has to do arithmetic on the box and cannot read a rem token out
+     of this file. A fallback here would be exactly the silently-stale
+     observation the --mc-nav-h rule exists to prevent, so there is none: see
+     ui-conventions §17. */
+  --mc-graph-node-bg: light-dark(#fbfcfe, #1a2029);
+  --mc-graph-node-border: var(--mc-line);
+  --mc-graph-node-hover-border: light-dark(#9fb2d4, #4a5d7d);
+  --mc-graph-node-radius: 8px;      /* rounder than --mc-radius: these read as cards */
+  --mc-graph-node-pad: 0.5rem 0.6rem;
+  --mc-graph-node-gap: 0.2rem;
+  --mc-graph-id-size: var(--mc-font-size-xs);
+  --mc-graph-title-size: var(--mc-font-size-sm);
+  /* hierarchy is containment and reads as structure; a dependency is flow and
+     is deliberately lighter, so the two never compete for the same glance */
+  --mc-graph-edge-parent: light-dark(#8c97ab, #5d6b80);
+  --mc-graph-edge-dep: light-dark(#b9c2d2, #46536a);
+  --mc-graph-edge-w: 1.5;
+  --mc-graph-edge-dash: 4 3;
+  --mc-graph-back-edge: light-dark(#c9773f, #b3763f);
+  --mc-graph-omitted-fg: var(--mc-muted-fg);
 }
 
 /* The select caret, again — the one token `light-dark()` cannot carry, because

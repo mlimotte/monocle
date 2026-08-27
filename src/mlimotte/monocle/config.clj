@@ -27,6 +27,12 @@
   [k]
   (get env k))
 
+(def GRAPH_MAX_NODES
+  "How many beads /graph will draw. Whole GROUPS are taken until this is
+   reached, so the drawing is never a group with its neighbours cut away.
+   Bounds the page, not the tracker: the filters are the real control."
+  (or (some-> (cget :monocle-graph-max-nodes) str Integer/parseInt) 200))
+
 (def SERVER_PORT
   (or (some-> (cget :monocle-server-port) str Integer/parseInt) 7410))
 

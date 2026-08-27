@@ -25,3 +25,7 @@ local/
 
 # Local Claude Code overrides (machine-specific)
 .claude/settings.local.json
+
+# Per-project session scratch (the /handoff skill). Never committed — this repo
+# is public, and a handoff carries local paths and in-flight notes.
+.claude/handoff*.md

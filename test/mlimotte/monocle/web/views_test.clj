@@ -15,49 +15,18 @@
             [mlimotte.monocle.web.editors :as editors]
             [mlimotte.monocle.web.grid :as grid]
             [mlimotte.monocle.web.views :as views]
+            [mlimotte.monocle.web.test-support :as ts]
             [mlimotte.monocle.web.viewstate :as vs]
             [mlimotte.monocle.workspace :as workspace])
   (:import (java.nio.file Files)
            (java.nio.file.attribute FileAttribute)))
+(def missing-bd    ts/missing-bd)
+(def no-launch-dir ts/no-launch-dir)
+(def temp-workspace! ts/temp-workspace!)
+(def ctx           ts/ctx)
+(def ctx-with-registry ts/ctx-with-registry)
+(def render        ts/render)
 
-(def ^:private missing-bd
-  "A bd that cannot be spawned. The FR-005 error state quotes the command line,
-   so the rendered HTML names the binary that was actually reached for."
-  "/nonexistent/monocle-test-bd")
-
-(def ^:private no-launch-dir
-  "A :default-workspace that is not a Beads workspace, so nothing resolves by
-   accident to the directory the tests happen to run in."
-  {:file "/nonexistent/monocle-test-registry.json"
-   :default-workspace "/nonexistent/monocle-test-launch"})
-
-(defn- temp-workspace!
-  "A fresh temp directory containing .beads/ — a valid Beads workspace."
-  []
-  (let [dir (str (Files/createTempDirectory "monocle-views-test" (make-array FileAttribute 0)))]
-    (.mkdirs (io/file dir ".beads"))
-    (workspace/canonicalize dir)))
-
-(defn- ctx
-  "The component map a handler gets from the route-table closure — the same key
-   shape integrant builds for :http/server."
-  []
-  {:beads/client       {:bd-bin missing-bd :timeout-ms 1000}
-   :workspace/registry no-launch-dir
-   :page-size          40})
-
-(defn- ctx-with-registry
-  "`ctx`, but with a real one-entry registry file naming `dir`, so a ?ws= param
-   resolves and the nav renders its workspace-pinned links."
-  [dir]
-  (let [f (str (Files/createTempDirectory "monocle-cfg" (make-array FileAttribute 0))
-               "/monocle.json")]
-    (spit f (json/generate-string {:version 1 :workspaces [{:path dir :label "t"}]}))
-    {:beads/client       {:bd-bin missing-bd :timeout-ms 1000}
-     :workspace/registry {:file f :default-workspace "/nonexistent/x"}
-     :page-size          40}))
-
-(defn- render [hiccup] (str (h/html hiccup)))
 
 (deftest handlers-receive-the-configured-bd-client
   ;; The ctx key is :beads/client. A handler destructuring any other name gets

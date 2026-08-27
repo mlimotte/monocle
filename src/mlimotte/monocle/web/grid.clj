@@ -138,19 +138,22 @@
    (ui-conventions.md §3). Back/forward resets the signals from the URL and
    refetches. `filters` is a vector of {:param kw :signal str} for extra grid
    filters — each gets its own seeded signal and popstate reset.
-   `popstate-extra` (opts) appends further JS to the popstate handler (e.g.
+   `signals` is a fixed map of extra seeds that are NOT filters and never
+   reach the address — today just `gview`, which tells a write which surface
+   to redraw. `popstate-extra` (opts) appends further JS to the popstate handler (e.g.
    refetching a second morph target); `popstate-guard` PREFIXES it, so a
    caller can refuse the whole restore (an unsaved-edit warning) before any
    signal is touched."
-  [{:keys [grid-url params filters popstate-extra popstate-guard]} & body]
+  [{:keys [grid-url params filters popstate-extra popstate-guard signals]} & body]
   (into [:div {"data-indicator:fetching" ""
                :data-signals__ifmissing
                (cheshire/generate-string
-                (into {"gq"     (or (:q params) "")
+                (into (merge {"gq"     (or (:q params) "")
                        "gstatus" (or (:status params) "")
                        "gsort"  (or (:sort params) "")
                        "gdir"   (or (:dir params) "")
                        "gpage"  (or (:page params) 1)}
+                             signals)
                       (for [{:keys [param signal]} filters]
                         [signal (or (get params param) "")])))
                "data-on:popstate__window"
