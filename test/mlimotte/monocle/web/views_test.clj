@@ -468,9 +468,9 @@
   ;; hand-edited address — and untrimmed it makes a filter match nothing, an id
   ;; fail to be recognised as one, and %20 ride in the canonical query string
   ;; for the rest of the session.
-  (let [p (vs/view-params {:query-params {"q" "  thread-xyz  " "status" " open "
+  (let [p (vs/view-params {:query-params {"q" "  mono-xyz  " "status" " open "
                                              "label" "   " "assignee" "\tmarc\n"}})]
-    (is (= "thread-xyz" (:q p)))
+    (is (= "mono-xyz" (:q p)))
     (is (= "open" (:status p)))
     (is (= "marc" (:assignee p)))
     (is (nil? (:label p)) "whitespace only is blank, and blank is dropped")))

@@ -186,9 +186,9 @@
                                    :created-at (t "2025-01-01T00:00:00Z")})]
         (is (= :started (:event cell)) "labels whichever date it settled on")))))
 
-(deftest real-thread-snapshot-round-trips
-  (let [parsed (issue/parse-list @fx/thread-issues)]
-    (is (= 872 (count parsed)))
+(deftest real-snapshot-round-trips
+  (let [parsed (issue/parse-list @fx/snapshot-issues)]
+    (is (= 148 (count parsed)))
     (is (every? :id parsed))
     (is (every? #(instance? java.time.Instant (:created-at %)) parsed))
     (is (every? #(or (nil? (:labels %)) (seq (:labels %))) parsed)

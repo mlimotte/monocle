@@ -60,22 +60,22 @@
     (is (= "c" (:id (query/sole-match (query/filter-tree roots #(= "hay" (:title %)))))))))
 
 (deftest an-id-in-the-search-box-is-a-jump-not-a-filter
-  (let [issues [{:id "thread-xyz" :status "closed" :title "Gone"}
-                {:id "thread-abc" :status "open" :title "thread-xyz mentioned here"}]]
+  (let [issues [{:id "mono-xyz" :status "closed" :title "Gone"}
+                {:id "mono-abc" :status "open" :title "mono-xyz mentioned here"}]]
     (testing "exact, case-insensitive, and the caller's params are already trimmed"
-      (is (= "thread-xyz" (:id (query/id-jump "thread-xyz" issues))))
-      (is (= "thread-xyz" (:id (query/id-jump "THREAD-XYZ" issues))))
-      (is (= "thread-xyz" (:id (query/id-jump "  thread-xyz  " issues)))))
+      (is (= "mono-xyz" (:id (query/id-jump "mono-xyz" issues))))
+      (is (= "mono-xyz" (:id (query/id-jump "MONO-XYZ" issues))))
+      (is (= "mono-xyz" (:id (query/id-jump "  mono-xyz  " issues)))))
     (testing "no jump when nothing carries that id outright"
-      (is (nil? (query/id-jump "thread" issues)) "a prefix is not a name")
+      (is (nil? (query/id-jump "mono" issues)) "a prefix is not a name")
       (is (nil? (query/id-jump "xyz" issues)) "nor is a suffix")
       (is (nil? (query/id-jump "" issues)))
       (is (nil? (query/id-jump nil issues))))
     (testing "the jump predicate selects that issue and only that issue"
-      (let [pred (query/id-jump-pred "thread-xyz")]
+      (let [pred (query/id-jump-pred "mono-xyz")]
         (is (true? (pred (first issues))))
         (is (false? (pred (second issues))))
-        (is (= ["thread-xyz"]
+        (is (= ["mono-xyz"]
                (mapv :id (query/matches (query/filter-tree (tree/assemble issues) pred))))
             "a closed issue is reachable by id — no status filter is consulted")))))
 
@@ -83,11 +83,11 @@
 ;; Compared against id sets captured from real `bd list` flags at the same
 ;; moment as the issue snapshot (test/fixtures/bd-filter-sets.json).
 
-(def ^:private thread-roots
-  (delay (tree/assemble (issue/parse-list @fx/thread-issues))))
+(def ^:private snapshot-roots
+  (delay (tree/assemble (issue/parse-list @fx/snapshot-issues))))
 
 (defn- match-ids [params]
-  (->> (query/filter-tree @thread-roots (query/filter-pred params))
+  (->> (query/filter-tree @snapshot-roots (query/filter-pred params))
        tree/flatten-tree
        (filter :match?)
        (map :id)
@@ -111,16 +111,16 @@
     (is (= (get sets "priority-1-all") (match-ids {:priority "1" :status "all"})))))
 
 (deftest q-matches-id-substrings
-  (let [hits    (set (match-ids {:q "biuh" :status "all"}))
-        all-ids (map :id (tree/flatten-tree @thread-roots))]
-    (is (contains? hits "thread-biuh") "a bare id fragment finds the issue")
-    (is (every? hits (filter #(string/includes? % "biuh") all-ids))
+  (let [hits    (set (match-ids {:q "n9e" :status "all"}))
+        all-ids (map :id (tree/flatten-tree @snapshot-roots))]
+    (is (contains? hits "monocle-n9e") "a bare id fragment finds the issue")
+    (is (every? hits (filter #(string/includes? % "n9e") all-ids))
         "every id containing the fragment matches")
-    (is (contains? (set (match-ids {:q "thread-biuh.5" :status "all"})) "thread-biuh.5")
+    (is (contains? (set (match-ids {:q "monocle-n9e.1.1" :status "all"})) "monocle-n9e.1.1")
         "a full id matches too")))
 
 (deftest date-sort-orders-by-displayed-value
-  (let [sorted (query/sort-tree @thread-roots "date" "desc")
+  (let [sorted (query/sort-tree @snapshot-roots "date" "desc")
         ats    (map #(:at (issue/date-cell %)) sorted)]
     (is (every? (fn [[a b]] (or (nil? a) (nil? b) (not (neg? (compare a b)))))
                 (partition 2 1 ats))
@@ -190,9 +190,9 @@
                           [{:id "a" :status "open"} {:id "b" :status "closed"}])))))
 
 (deftest ready-runs-over-the-real-snapshot
-  ;; 872 real issues with 621 dependency arrays: proves the parse and the join
+  ;; 148 real issues with 102 dependency arrays: proves the parse and the join
   ;; hold up on shapes no synthetic fixture would think to build
-  (let [issues (issue/parse-list @fx/thread-issues)
+  (let [issues (issue/parse-list @fx/snapshot-issues)
         r      (ready-ids issues)
         by-id  (into {} (map (juxt :id identity)) issues)]
     (is (seq r) "the snapshot has ready work in it")

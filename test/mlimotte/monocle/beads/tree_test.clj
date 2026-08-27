@@ -38,13 +38,15 @@
     (is (= 1 (:depth (first (:children a)))))
     (is (= 2 (:depth (first (:children (first (:children a)))))))))
 
-(deftest real-thread-snapshot-assembles-to-the-measured-distribution
-  (let [roots (tree/assemble (issue/parse-list @fx/thread-issues))
+(deftest real-snapshot-assembles-to-the-measured-distribution
+  ;; Counts are MEASUREMENTS of test/fixtures/monocle-issues.json.gz, not
+  ;; invariants — regenerate them with the snapshot (see test-fixtures).
+  (let [roots (tree/assemble (issue/parse-list @fx/snapshot-issues))
         rows  (tree/flatten-tree roots)]
-    (is (= 312 (count roots)))
-    (is (= 872 (count rows)) "every issue is reachable — nothing dropped")
-    (is (= {0 312, 1 277, 2 283} (frequencies (map :depth rows)))
-        "the depth distribution measured in research.md M9")
+    (is (= 46 (count roots)))
+    (is (= 148 (count rows)) "every issue is reachable — nothing dropped")
+    (is (= {0 46, 1 24, 2 78} (frequencies (map :depth rows)))
+        "three levels deep, the range research.md M9 measured")
     (is (every? (fn [root]
                   (every? #(= (:id root) (:parent %)) (:children root)))
                 roots)
